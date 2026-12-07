@@ -161,6 +161,16 @@ namespace OrderCoffee.Migrations
                     b.Property<int>("PointsEarned")
                         .HasColumnType("integer");
 
+                    b.Property<int>("RefundAmount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RefundNote")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("RefundedAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 

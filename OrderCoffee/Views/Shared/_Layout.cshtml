@@ -75,10 +75,6 @@
                         {
                             <li class="nav-item"><a class="nav-link" asp-controller="Orders" asp-action="Index">Đơn của tôi</a></li>
                         }
-                        else if (Context.Session.GetString("LastOrderCode") is { } lastCode)
-                        {
-                            <li class="nav-item"><a class="nav-link" href="/Orders/Details/@lastCode">Đơn vừa đặt</a></li>
-                        }
                     }
                 </ul>
                 <ul class="navbar-nav align-items-lg-center gap-lg-2">

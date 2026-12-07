@@ -25,7 +25,7 @@ public enum OrderStatus
 public enum TableStatus { Available, Occupied, WaitingPayment }
 public enum DeliveryType { Pickup, Delivery }
 public enum PaymentMethod { Cash, BankTransfer }
-public enum PaymentStatus { Unpaid, Paid }
+public enum PaymentStatus { Unpaid, Paid, RefundPending, Refunded }
 public enum VoucherType { Percent, Fixed }
 
 public class User
@@ -44,8 +44,11 @@ public class User
 public class Category
 {
     public int Id { get; set; }
-    [Required, MaxLength(50)] public string Name { get; set; } = "";
-    [MaxLength(10)] public string Icon { get; set; } = "☕";
+    [Required(ErrorMessage = "Nhập tên danh mục"), StringLength(50, MinimumLength = 2, ErrorMessage = "Tên danh mục từ 2 đến 50 ký tự")]
+    public string Name { get; set; } = "";
+    [Required(ErrorMessage = "Nhập icon"), MaxLength(10, ErrorMessage = "Icon tối đa 10 ký tự")]
+    public string Icon { get; set; } = "☕";
+    [Range(0, 9999, ErrorMessage = "Thứ tự từ 0 đến 9999")]
     public int SortOrder { get; set; }
     public List<Product> Products { get; set; } = new();
 }
@@ -53,11 +56,15 @@ public class Category
 public class Product
 {
     public int Id { get; set; }
+    [Range(1, int.MaxValue, ErrorMessage = "Chọn danh mục hợp lệ")]
     public int CategoryId { get; set; }
     public Category? Category { get; set; }
-    [Required, MaxLength(100)] public string Name { get; set; } = "";
-    [MaxLength(300)] public string? Description { get; set; }
-    [Range(0, 10_000_000)] public int Price { get; set; }
+    [Required(ErrorMessage = "Nhập tên món"), StringLength(100, MinimumLength = 2, ErrorMessage = "Tên món từ 2 đến 100 ký tự")]
+    public string Name { get; set; } = "";
+    [MaxLength(300, ErrorMessage = "Mô tả tối đa 300 ký tự")]
+    public string? Description { get; set; }
+    [Range(1000, 10_000_000, ErrorMessage = "Giá từ 1.000đ đến 10.000.000đ")]
+    public int Price { get; set; }
     [MaxLength(300)] public string? ImageUrl { get; set; }
     public bool IsAvailable { get; set; } = true;
 }
@@ -65,7 +72,8 @@ public class Product
 public class CafeTable
 {
     public int Id { get; set; }
-    [Required, MaxLength(30)] public string Name { get; set; } = "";
+    [Required(ErrorMessage = "Nhập tên bàn"), StringLength(30, MinimumLength = 2, ErrorMessage = "Tên bàn từ 2 đến 30 ký tự")]
+    public string Name { get; set; } = "";
     [MaxLength(20)] public string Code { get; set; } = "";
     public TableStatus Status { get; set; } = TableStatus.Available;
 }
@@ -100,6 +108,9 @@ public class Order
     public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
     public PaymentStatus PaymentStatus { get; set; } = PaymentStatus.Unpaid;
     public DateTime? PaidAt { get; set; }
+    public int RefundAmount { get; set; }
+    public DateTime? RefundedAt { get; set; }
+    [MaxLength(200)] public string? RefundNote { get; set; }
     public int? HandledByStaffId { get; set; }
     [MaxLength(200)] public string? CancelReason { get; set; }
 
@@ -128,18 +139,27 @@ public class OrderItem
 public class Voucher
 {
     public int Id { get; set; }
-    [Required, MaxLength(30)] public string Code { get; set; } = "";
-    [Required, MaxLength(100)] public string Name { get; set; } = "";
+    [Required(ErrorMessage = "Nhập mã voucher"), StringLength(30, MinimumLength = 3, ErrorMessage = "Mã từ 3 đến 30 ký tự")]
+    [RegularExpression(@"^[A-Za-z0-9_-]+$", ErrorMessage = "Mã chỉ gồm chữ, số, '-' hoặc '_'")]
+    public string Code { get; set; } = "";
+    [Required(ErrorMessage = "Nhập tên hiển thị"), StringLength(100, MinimumLength = 2, ErrorMessage = "Tên từ 2 đến 100 ký tự")]
+    public string Name { get; set; } = "";
     public VoucherType Type { get; set; }
-    [Range(1, 10_000_000)] public int Value { get; set; }
+    [Range(1, 10_000_000, ErrorMessage = "Giá trị giảm phải lớn hơn 0")]
+    public int Value { get; set; }
+    [Range(1000, 10_000_000, ErrorMessage = "Giảm tối đa từ 1.000đ trở lên")]
     public int? MaxDiscount { get; set; }
+    [Range(0, 10_000_000, ErrorMessage = "Đơn tối thiểu không được âm")]
     public int MinOrder { get; set; }
     public DateTime StartAt { get; set; } = DateTime.Today;
     public DateTime EndAt { get; set; } = DateTime.Today.AddMonths(1);
+    [Range(1, 1_000_000, ErrorMessage = "Tổng lượt dùng phải từ 1 trở lên")]
     public int? UsageLimit { get; set; }
     public int UsedCount { get; set; }
+    [Range(1, 100_000, ErrorMessage = "Lượt/người phải từ 1 trở lên")]
     public int? PerUserLimit { get; set; }
     // 0 = mã công khai; > 0 = phải đổi điểm để nhận vào ví
+    [Range(0, 1_000_000, ErrorMessage = "Điểm đổi không được âm")]
     public int PointCost { get; set; }
     public bool IsActive { get; set; } = true;
 
@@ -228,6 +248,24 @@ public static class Fmt
     };
 
     public static string Payment(PaymentMethod m) => m == PaymentMethod.Cash ? "Tiền mặt" : "Chuyển khoản";
+
+    public static string PaymentStatusText(PaymentStatus s) => s switch
+    {
+        PaymentStatus.Unpaid => "Chưa thanh toán",
+        PaymentStatus.Paid => "Đã thanh toán",
+        PaymentStatus.RefundPending => "Chờ hoàn tiền",
+        PaymentStatus.Refunded => "Đã hoàn tiền",
+        _ => s.ToString()
+    };
+
+    public static string PaymentStatusColor(PaymentStatus s) => s switch
+    {
+        PaymentStatus.Unpaid => "secondary",
+        PaymentStatus.Paid => "success",
+        PaymentStatus.RefundPending => "warning",
+        PaymentStatus.Refunded => "info",
+        _ => "light"
+    };
 }
 
 // Đánh giá món sau khi đơn hoàn thành (mỗi đơn chấm mỗi món một lần)

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -46,8 +47,12 @@ public class AccountController(AppDbContext db, PromotionService promo) : Contro
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Login(LoginVm vm)
     {
+        vm.Login = vm.Login?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(vm.Login)) ModelState.AddModelError(nameof(vm.Login), "Nhập email hoặc số điện thoại.");
+        if (string.IsNullOrWhiteSpace(vm.Password)) ModelState.AddModelError(nameof(vm.Password), "Nhập mật khẩu.");
         if (!ModelState.IsValid) return View(vm);
-        var key = vm.Login.Trim().ToLower();
+
+        var key = vm.Login.ToLower();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Phone == key || (u.Email != null && u.Email.ToLower() == key));
         if (user == null || _hasher.VerifyHashedPassword(user, user.PasswordHash, vm.Password) == PasswordVerificationResult.Failed)
         {
@@ -69,12 +74,17 @@ public class AccountController(AppDbContext db, PromotionService promo) : Contro
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Register(RegisterVm vm)
     {
-        if (!string.IsNullOrWhiteSpace(vm.Email)) vm.Email = vm.Email.Trim().ToLower(); else vm.Email = null;
+        vm.FullName = vm.FullName?.Trim() ?? "";
+        vm.Phone = vm.Phone?.Trim() ?? "";
+        vm.Email = string.IsNullOrWhiteSpace(vm.Email) ? null : vm.Email.Trim().ToLower();
+
+        if (vm.FullName.Length is < 2 or > 100) ModelState.AddModelError(nameof(vm.FullName), "Họ tên từ 2 đến 100 ký tự.");
+        if (string.IsNullOrWhiteSpace(vm.Password)) ModelState.AddModelError(nameof(vm.Password), "Mật khẩu không được chỉ gồm khoảng trắng.");
         if (await db.Users.AnyAsync(u => u.Phone == vm.Phone)) ModelState.AddModelError(nameof(vm.Phone), "Số điện thoại đã được đăng ký.");
         if (vm.Email != null && await db.Users.AnyAsync(u => u.Email == vm.Email)) ModelState.AddModelError(nameof(vm.Email), "Email đã được đăng ký.");
         if (!ModelState.IsValid) return View(vm);
 
-        var user = new User { FullName = vm.FullName.Trim(), Phone = vm.Phone, Email = vm.Email, Role = Roles.Customer };
+        var user = new User { FullName = vm.FullName, Phone = vm.Phone, Email = vm.Email, Role = Roles.Customer };
         user.PasswordHash = _hasher.HashPassword(user, vm.Password);
         db.Users.Add(user);
         await db.SaveChangesAsync();
@@ -122,16 +132,20 @@ public class AccountController(AppDbContext db, PromotionService promo) : Contro
     public async Task<IActionResult> AddAddress(string? contactName, string? phone, string? address)
     {
         var uid = User.GetUserId()!.Value;
-        phone = phone?.Trim(); address = address?.Trim();
-        if (string.IsNullOrEmpty(phone) || !System.Text.RegularExpressions.Regex.IsMatch(phone, @"^0\d{9}$"))
+        contactName = string.IsNullOrWhiteSpace(contactName) ? null : contactName.Trim();
+        phone = phone?.Trim();
+        address = address?.Trim();
+        if (contactName?.Length > 100)
+            TempData["Error"] = "Tên người nhận tối đa 100 ký tự.";
+        else if (string.IsNullOrEmpty(phone) || !Regex.IsMatch(phone, @"^0\d{9}$"))
             TempData["Error"] = "Số điện thoại gồm 10 số, bắt đầu bằng 0.";
-        else if (string.IsNullOrEmpty(address) || address.Length > 200)
-            TempData["Error"] = "Nhập địa chỉ (tối đa 200 ký tự).";
+        else if (string.IsNullOrEmpty(address) || address.Length is < 5 or > 200)
+            TempData["Error"] = "Địa chỉ phải từ 5 đến 200 ký tự.";
         else if (await db.UserAddresses.AnyAsync(a => a.UserId == uid && a.Phone == phone && a.Address == address))
             TempData["Error"] = "Địa chỉ này đã có trong sổ.";
         else
         {
-            db.UserAddresses.Add(new UserAddress { UserId = uid, Phone = phone, Address = address, ContactName = string.IsNullOrWhiteSpace(contactName) ? null : contactName.Trim() });
+            db.UserAddresses.Add(new UserAddress { UserId = uid, Phone = phone, Address = address, ContactName = contactName });
             await db.SaveChangesAsync();
             TempData["Success"] = "Đã lưu địa chỉ.";
         }

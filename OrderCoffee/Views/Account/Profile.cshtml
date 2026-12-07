@@ -35,9 +35,9 @@
             }
             @if (!addresses.Any()) { <p class="text-muted mb-2">Chưa có địa chỉ nào.</p> }
             <form method="post" asp-action="AddAddress" class="row g-2 mt-2">
-                <div class="col-md-4"><input name="phone" class="form-control form-control-sm" placeholder="Số điện thoại" required /></div>
-                <div class="col-md-4"><input name="contactName" class="form-control form-control-sm" placeholder="Tên người nhận (tùy chọn)" /></div>
-                <div class="col-12"><input name="address" class="form-control form-control-sm" placeholder="Địa chỉ mới: số nhà, đường, phường, quận…" required maxlength="200" /></div>
+                <div class="col-md-4"><input name="phone" class="form-control form-control-sm" placeholder="Số điện thoại (10 số)" required maxlength="10" pattern="0[0-9]{9}" title="Số điện thoại gồm 10 số, bắt đầu bằng 0" /></div>
+                <div class="col-md-4"><input name="contactName" class="form-control form-control-sm" placeholder="Tên người nhận (tùy chọn)" maxlength="100" /></div>
+                <div class="col-12"><input name="address" class="form-control form-control-sm" placeholder="Địa chỉ mới: số nhà, đường, phường, quận…" required minlength="5" maxlength="200" /></div>
                 <div class="col-12"><button class="btn btn-sm btn-coffee">+ Thêm địa chỉ</button></div>
             </form>
         </div>

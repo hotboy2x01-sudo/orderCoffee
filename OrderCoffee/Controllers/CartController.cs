@@ -19,15 +19,28 @@ public class CartController(AppDbContext db) : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Add(int productId, int quantity = 1, string? note = null, string? returnUrl = null)
     {
+        if (quantity is < 1 or > 50)
+        {
+            if (IsAjax()) return BadRequest(new { error = "Số lượng mỗi lần thêm phải từ 1 đến 50." });
+            TempData["Error"] = "Số lượng mỗi lần thêm phải từ 1 đến 50.";
+            return RedirectBack(returnUrl);
+        }
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (note?.Length > 200)
+        {
+            if (IsAjax()) return BadRequest(new { error = "Ghi chú món tối đa 200 ký tự." });
+            TempData["Error"] = "Ghi chú món tối đa 200 ký tự.";
+            return RedirectBack(returnUrl);
+        }
+
         var p = await db.Products.FindAsync(productId);
         if (p == null || !p.IsAvailable)
             return IsAjax() ? BadRequest(new { error = "Món hiện đã hết." }) : RedirectBack(returnUrl);
 
         var cart = HttpContext.Session.GetCart();
-        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         var line = cart.FirstOrDefault(c => c.ProductId == productId && c.Note == note);
-        if (line == null) cart.Add(new CartItem { ProductId = p.Id, Name = p.Name, Price = p.Price, Quantity = Math.Clamp(quantity, 1, 50), Note = note });
-        else line.Quantity = Math.Min(50, line.Quantity + Math.Max(1, quantity));
+        if (line == null) cart.Add(new CartItem { ProductId = p.Id, Name = p.Name, Price = p.Price, Quantity = quantity, Note = note });
+        else line.Quantity = Math.Min(50, line.Quantity + quantity);
         HttpContext.Session.SaveCart(cart);
 
         if (IsAjax()) return Json(new { count = cart.Sum(c => c.Quantity), total = cart.Sum(c => c.LineTotal), name = p.Name });

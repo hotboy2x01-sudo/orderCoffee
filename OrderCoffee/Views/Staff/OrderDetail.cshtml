@@ -4,10 +4,26 @@
 <div class="card p-3 mb-3">
     <div>Loại: <b>@(Model.Type == OrderType.Online ? "Online" : "Tại bàn — " + Model.Table?.Name)</b></div>
     <div>Tạo lúc: @Model.CreatedAt.ToString("dd/MM/yyyy HH:mm") @if (Model.PaidAt != null) { <span>· Thanh toán: @Model.PaidAt.Value.ToString("dd/MM/yyyy HH:mm") (@Fmt.Payment(Model.PaymentMethod))</span> }</div>
+    <div>Trạng thái thanh toán: <span class="badge text-bg-@Fmt.PaymentStatusColor(Model.PaymentStatus)">@Fmt.PaymentStatusText(Model.PaymentStatus)</span></div>
     @if (Model.User != null) { <div>Khách: @Model.User.FullName · @Model.User.Phone</div> } else if (Model.Type == OrderType.DineIn) { <div class="text-muted">Khách vãng lai</div> }
     @if (Model.CustomerName != null) { <div>Người nhận: @Model.CustomerName · @Model.Phone @Model.Address</div> }
     @if (Model.PointsEarned > 0) { <div class="text-success">Đã tích +@Model.PointsEarned điểm</div> }
     @if (Model.CancelReason != null) { <div class="text-danger">Lý do hủy: @Model.CancelReason</div> }
+    @if (Model.Status == OrderStatus.Cancelled && Model.PaymentStatus == PaymentStatus.RefundPending)
+    {
+        <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2 mb-0">
+            <span>⏳ <b>Cần hoàn tiền cho khách: @Fmt.Money(Model.RefundAmount)</b></span>
+            <form method="post" asp-action="ConfirmRefund" asp-route-id="@Model.Id" onsubmit="var n = prompt('Ghi chú hoàn tiền:', 'Đã chuyển khoản hoàn tiền'); if (n === null) return false; this.note.value = n.trim();">
+                <input type="hidden" name="returnTo" value="detail" />
+                <input type="hidden" name="note" />
+                <button class="btn btn-sm btn-success">💸 Xác nhận đã hoàn tiền</button>
+            </form>
+        </div>
+    }
+    else if (Model.PaymentStatus == PaymentStatus.Refunded)
+    {
+        <div class="text-info mt-1">💸 Đã hoàn tiền @Fmt.Money(Model.RefundAmount) lúc @Model.RefundedAt?.ToString("dd/MM/yyyy HH:mm") @if (!string.IsNullOrWhiteSpace(Model.RefundNote)) { <span>— @Model.RefundNote</span> }</div>
+    }
 </div>
 <div class="card p-3">
     @foreach (var i in Model.Items) { <div class="d-flex justify-content-between border-bottom py-1"><span>@i.Quantity × @i.ProductName @if (i.Note != null) { <em class="text-muted">(@i.Note)</em> }</span><span>@Fmt.Money(i.LineTotal)</span></div> }

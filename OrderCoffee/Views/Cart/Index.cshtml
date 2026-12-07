@@ -53,7 +53,14 @@ else
             }
             else
             {
-                <a asp-controller="Orders" asp-action="Checkout" class="btn btn-coffee btn-lg">Đặt hàng →</a>
+                if (User.IsInRole(Roles.Customer))
+                {
+                    <a asp-controller="Orders" asp-action="Checkout" class="btn btn-coffee btn-lg">Đặt hàng →</a>
+                }
+                else
+                {
+                    <a asp-controller="Orders" asp-action="Checkout" class="btn btn-coffee btn-lg">Đăng nhập / Đăng ký để đặt hàng →</a>
+                }
             }
         </div>
     </div>

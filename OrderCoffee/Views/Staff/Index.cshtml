@@ -6,9 +6,15 @@
 <div data-autorefresh="10"></div>
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h3 class="mb-0">Sơ đồ bàn</h3>
-    <a asp-action="Online" class="btn @((int)ViewBag.PendingOnline > 0 ? "btn-danger" : "btn-outline-coffee")">
-        Đơn online @if ((int)ViewBag.PendingOnline > 0) { <span class="badge bg-light text-danger">@ViewBag.PendingOnline chờ xác nhận</span> } else { <span>(@ViewBag.ActiveOnline đang xử lý)</span> }
-    </a>
+    <div class="d-flex gap-2">
+        @if ((int)ViewBag.PendingRefunds > 0)
+        {
+            <a asp-action="Online" asp-route-tab="done" class="btn btn-warning">💸 @ViewBag.PendingRefunds đơn chờ hoàn tiền</a>
+        }
+        <a asp-action="Online" class="btn @((int)ViewBag.PendingOnline > 0 ? "btn-danger" : "btn-outline-coffee")">
+            Đơn online @if ((int)ViewBag.PendingOnline > 0) { <span class="badge bg-light text-danger">@ViewBag.PendingOnline chờ xác nhận</span> } else { <span>(@ViewBag.ActiveOnline đang xử lý)</span> }
+        </a>
+    </div>
 </div>
 <div class="mb-3 small">
     <span class="badge text-bg-success">Trống</span> <span class="badge text-bg-primary">Có khách</span> <span class="badge" style="background:#d99a1e">Chờ thanh toán</span>

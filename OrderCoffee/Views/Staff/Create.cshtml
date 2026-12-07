@@ -26,14 +26,14 @@
                     </select>
                 </div>
                 <div id="box-contact">
-                    <input name="customerName" class="form-control mb-2" placeholder="Tên khách (không bắt buộc)" />
-                    <input name="phone" class="form-control mb-2" placeholder="SĐT (nhập SĐT thành viên để tích điểm)" />
+                    <input name="customerName" id="inp-name" class="form-control mb-2" maxlength="100" placeholder="Tên khách (bắt buộc nếu giao hàng)" />
+                    <input name="phone" id="inp-phone" class="form-control mb-2" maxlength="10" pattern="0[0-9]{9}" title="Số điện thoại gồm 10 số, bắt đầu bằng 0" placeholder="SĐT (10 số, bắt đầu bằng 0)" />
                 </div>
                 <div id="box-delivery">
-                    <input name="address" class="form-control mb-2" placeholder="Địa chỉ giao hàng" />
+                    <input name="address" id="inp-address" class="form-control mb-2" maxlength="200" placeholder="Địa chỉ giao hàng (tối thiểu 5 ký tự)" />
                 </div>
                 <div id="box-extra">
-                    <input name="note" class="form-control mb-2" placeholder="Ghi chú đơn" />
+                    <input name="note" class="form-control mb-2" maxlength="300" placeholder="Ghi chú đơn" />
                     <select name="paymentMethod" class="form-select mb-2"><option value="Cash">💵 Tiền mặt</option><option value="BankTransfer">🏦 Chuyển khoản</option></select>
                 </div>
                 <div class="d-flex justify-content-between fs-5 mb-2"><span>Tạm tính</span><b class="price" id="sum">0đ</b></div>
@@ -63,9 +63,13 @@
     <script>
         function kindChanged() {
             const k = document.querySelector('input[name=kind]:checked').value;
+            const isDelivery = k === 'delivery';
             document.getElementById('box-table').style.display = k === 'table' ? '' : 'none';
-            document.getElementById('box-delivery').style.display = k === 'delivery' ? '' : 'none';
+            document.getElementById('box-delivery').style.display = isDelivery ? '' : 'none';
             document.getElementById('box-extra').style.display = k === 'table' ? 'none' : '';
+            document.getElementById('inp-name').required = isDelivery;
+            document.getElementById('inp-phone').required = isDelivery;
+            document.getElementById('inp-address').required = isDelivery;
         }
         function recalc() {
             let t = 0; document.querySelectorAll('.qty').forEach(i => t += (+i.value || 0) * +i.dataset.price);

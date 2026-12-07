@@ -4,9 +4,9 @@
 <div class="card p-3 mb-4">
     <h6>Tạo tài khoản nhân viên</h6>
     <form method="post" asp-action="StaffCreate" class="row g-2">
-        <div class="col-md-3"><input name="fullName" class="form-control" placeholder="Họ tên" required /></div>
-        <div class="col-md-3"><input name="phone" class="form-control" placeholder="Số điện thoại (dùng để đăng nhập)" required /></div>
-        <div class="col-md-3"><input name="password" type="password" class="form-control" placeholder="Mật khẩu (>= 6 ký tự)" required minlength="6" /></div>
+        <div class="col-md-3"><input name="fullName" class="form-control" placeholder="Họ tên" required minlength="2" maxlength="100" /></div>
+        <div class="col-md-3"><input name="phone" class="form-control" placeholder="Số điện thoại (10 số)" required maxlength="10" pattern="0[0-9]{9}" title="Số điện thoại gồm 10 số, bắt đầu bằng 0" /></div>
+        <div class="col-md-3"><input name="password" type="password" class="form-control" placeholder="Mật khẩu (>= 6 ký tự)" required minlength="6" maxlength="100" /></div>
         <div class="col-md-2"><select name="role" class="form-select"><option value="Staff">Nhân viên</option><option value="Admin">Admin</option></select></div>
         <div class="col-md-1"><button class="btn btn-coffee w-100">Tạo</button></div>
     </form>

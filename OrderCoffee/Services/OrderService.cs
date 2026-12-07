@@ -92,8 +92,15 @@ public class OrderService(AppDbContext db, PromotionService promo)
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Hủy/từ chối đơn: hoàn lượt voucher, giải phóng bàn, và đánh dấu chờ hoàn tiền nếu đơn đã thanh toán.</summary>
     public async Task CancelAsync(Order order, string? reason)
     {
+        if (order.PaymentStatus == PaymentStatus.Paid && order.Total > 0)
+        {
+            order.PaymentStatus = PaymentStatus.RefundPending;
+            order.RefundAmount = order.Total;
+            order.RefundNote = "Chờ hoàn tiền do hủy/từ chối đơn";
+        }
         await promo.ReleaseAsync(order);
         order.Status = OrderStatus.Cancelled;
         order.CancelReason = reason;
@@ -103,6 +110,18 @@ public class OrderService(AppDbContext db, PromotionService promo)
             var table = await db.Tables.FindAsync(order.TableId);
             if (table != null) table.Status = TableStatus.Available;
         }
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Nhân viên/Admin xác nhận đã hoàn tiền cho đơn đã hủy.</summary>
+    public async Task ConfirmRefundAsync(Order order, int? staffId, string? note = null)
+    {
+        if (order.Status != OrderStatus.Cancelled || order.PaymentStatus != PaymentStatus.RefundPending) return;
+        order.PaymentStatus = PaymentStatus.Refunded;
+        order.RefundedAt = DateTime.Now;
+        order.RefundNote = string.IsNullOrWhiteSpace(note) ? "Đã hoàn tiền cho khách" : note.Trim();
+        order.HandledByStaffId = staffId ?? order.HandledByStaffId;
+        order.UpdatedAt = DateTime.Now;
         await db.SaveChangesAsync();
     }
 

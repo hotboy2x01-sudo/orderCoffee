@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,7 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
         ViewBag.OpenOrders = open.Where(o => o.TableId != null).ToDictionary(o => o.TableId!.Value);
         ViewBag.PendingOnline = await db.Orders.CountAsync(o => o.Type == OrderType.Online && o.Status == OrderStatus.Pending);
         ViewBag.ActiveOnline = await db.Orders.CountAsync(o => o.Type == OrderType.Online && ActiveOnline.Contains(o.Status));
+        ViewBag.PendingRefunds = await db.Orders.CountAsync(o => o.Status == OrderStatus.Cancelled && o.PaymentStatus == PaymentStatus.RefundPending);
         return View();
     }
 
@@ -90,7 +92,18 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
     {
         var t = await db.Tables.FindAsync(tableId);
         if (t == null) return NotFound();
-        var cart = new List<CartItem> { new() { ProductId = productId, Quantity = Math.Max(1, quantity), Note = note } };
+        if (quantity is < 1 or > 50)
+        {
+            TempData["Error"] = "Số lượng mỗi món phải từ 1 đến 50.";
+            return RedirectToAction(nameof(Table), new { id = tableId });
+        }
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (note?.Length > 200)
+        {
+            TempData["Error"] = "Ghi chú món tối đa 200 ký tự.";
+            return RedirectToAction(nameof(Table), new { id = tableId });
+        }
+        var cart = new List<CartItem> { new() { ProductId = productId, Quantity = quantity, Note = note } };
         var (_, err) = await orders.AddToTableAsync(t, cart, null);
         if (err != null) TempData["Error"] = err; else TempData["Success"] = "Đã thêm món vào bàn.";
         return RedirectToAction(nameof(Table), new { id = tableId });
@@ -117,8 +130,11 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
     {
         var o = await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == orderId);
         if (o == null) return NotFound();
+        if (o.Status is OrderStatus.Completed or OrderStatus.Cancelled) return RedirectToAction(nameof(Index));
         await orders.CancelAsync(o, "Nhân viên hủy");
-        TempData["Success"] = "Đã hủy đơn, bàn đã trống.";
+        TempData["Success"] = o.PaymentStatus == PaymentStatus.RefundPending
+            ? $"Đã hủy đơn #{o.Id}. Cần hoàn tiền {Fmt.Money(o.RefundAmount)} cho khách (xem ở Lịch sử)."
+            : "Đã hủy đơn, bàn đã trống.";
         return RedirectToAction(nameof(Index));
     }
 
@@ -152,19 +168,41 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(string kind, int? tableId, string? customerName, string? phone, string? address, string? note, PaymentMethod paymentMethod = PaymentMethod.Cash)
     {
+        IActionResult Back(string msg) { TempData["Error"] = msg; return RedirectToAction(nameof(Create), new { tableId }); }
+
+        if (kind is not ("table" or "counter" or "delivery"))
+            return Back("Loại đơn không hợp lệ.");
+
         var cart = new List<CartItem>();
         foreach (var key in Request.Form.Keys.Where(k => k.StartsWith("qty_")))
-            if (int.TryParse(key[4..], out var pid) && int.TryParse(Request.Form[key], out var qty) && qty > 0)
-                cart.Add(new CartItem { ProductId = pid, Quantity = Math.Min(qty, 50), Note = Request.Form["note_" + pid].ToString().Trim() is { Length: > 0 } n ? n : null });
-
-        string? Fail(string msg) { TempData["Error"] = msg; return msg; }
-        IActionResult Back(string msg) { Fail(msg); return RedirectToAction(nameof(Create), new { tableId }); }
+        {
+            if (!int.TryParse(key[4..], out var pid)) continue;
+            var rawQty = Request.Form[key].ToString();
+            if (string.IsNullOrWhiteSpace(rawQty)) continue;
+            if (!int.TryParse(rawQty, out var qty) || qty is < 0 or > 50)
+                return Back("Số lượng mỗi món phải từ 0 đến 50.");
+            if (qty > 0)
+            {
+                var itemNote = Request.Form["note_" + pid].ToString().Trim();
+                if (itemNote.Length > 200) return Back("Ghi chú từng món tối đa 200 ký tự.");
+                cart.Add(new CartItem { ProductId = pid, Quantity = qty, Note = itemNote.Length > 0 ? itemNote : null });
+            }
+        }
 
         if (cart.Count == 0) return Back("Chưa chọn món nào.");
 
+        customerName = string.IsNullOrWhiteSpace(customerName) ? null : customerName.Trim();
+        phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
+        address = string.IsNullOrWhiteSpace(address) ? null : address.Trim();
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+
+        if (customerName?.Length > 100) return Back("Tên khách tối đa 100 ký tự.");
+        if (note?.Length > 300) return Back("Ghi chú đơn tối đa 300 ký tự.");
+        if (phone != null && !Regex.IsMatch(phone, @"^0\d{9}$"))
+            return Back("Số điện thoại phải gồm 10 số, bắt đầu bằng 0.");
+
         // SĐT thành viên (nếu có) -> gắn tài khoản để tích điểm
-        phone = phone?.Trim();
-        var member = string.IsNullOrEmpty(phone) ? null : await db.Users.FirstOrDefaultAsync(u => u.Phone == phone && u.Role == Roles.Customer);
+        var member = phone == null ? null : await db.Users.FirstOrDefaultAsync(u => u.Phone == phone && u.Role == Roles.Customer);
 
         if (kind == "table")
         {
@@ -177,8 +215,15 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
         }
 
         var isDelivery = kind == "delivery";
-        if (isDelivery && (string.IsNullOrWhiteSpace(address) || string.IsNullOrWhiteSpace(phone)))
-            return Back("Đơn giao hàng cần số điện thoại và địa chỉ.");
+        if (isDelivery)
+        {
+            if (string.IsNullOrWhiteSpace(customerName) || customerName.Length < 2)
+                return Back("Đơn giao hàng cần nhập tên người nhận (tối thiểu 2 ký tự).");
+            if (phone == null)
+                return Back("Đơn giao hàng cần nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).");
+            if (string.IsNullOrWhiteSpace(address) || address.Length is < 5 or > 200)
+                return Back("Địa chỉ giao hàng từ 5 đến 200 ký tự.");
+        }
 
         var (items, error) = await orders.BuildItemsAsync(cart);
         if (error != null) return Back(error);
@@ -187,8 +232,8 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
         {
             Type = OrderType.Online, Status = OrderStatus.Confirmed, UserId = member?.Id,
             DeliveryType = isDelivery ? DeliveryType.Delivery : DeliveryType.Pickup,
-            CustomerName = string.IsNullOrWhiteSpace(customerName) ? (member?.FullName ?? "Khách tại quầy") : customerName.Trim(),
-            Phone = phone, Address = isDelivery ? address!.Trim() : null, Note = note?.Trim(),
+            CustomerName = customerName ?? (member?.FullName ?? "Khách tại quầy"),
+            Phone = phone, Address = isDelivery ? address : null, Note = note,
             PaymentMethod = paymentMethod, HandledByStaffId = User.GetUserId()
         };
         order.Items.AddRange(items);
@@ -204,6 +249,8 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
     {
         var q = db.Orders.Include(o => o.Items).Include(o => o.User).Where(o => o.Type == OrderType.Online);
         ViewBag.Tab = tab ?? "active";
+        ViewBag.PendingRefundCount = await db.Orders.CountAsync(o => o.Type == OrderType.Online
+            && o.Status == OrderStatus.Cancelled && o.PaymentStatus == PaymentStatus.RefundPending);
         q = tab == "done"
             ? q.Where(o => o.Status == OrderStatus.Completed || o.Status == OrderStatus.Cancelled)
             : q.Where(o => ActiveOnline.Contains(o.Status));
@@ -235,8 +282,40 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
         var o = await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id);
         if (o == null) return NotFound();
         if (o.Status is OrderStatus.Completed or OrderStatus.Cancelled) return RedirectToAction(nameof(Online));
-        await orders.CancelAsync(o, string.IsNullOrWhiteSpace(reason) ? "Quán từ chối đơn" : reason.Trim());
-        return RedirectToAction(nameof(Online));
+        reason = reason?.Trim();
+        if (string.IsNullOrEmpty(reason) || reason.Length is < 2 or > 200)
+        {
+            TempData["Error"] = "Vui lòng nhập lý do từ chối từ 2 đến 200 ký tự.";
+            return RedirectToAction(nameof(Online));
+        }
+        await orders.CancelAsync(o, reason);
+        TempData["Success"] = o.PaymentStatus == PaymentStatus.RefundPending
+            ? $"Đã từ chối đơn #{o.Id}. Đơn đã thu tiền {Fmt.Money(o.RefundAmount)} — vui lòng hoàn tiền cho khách ở tab Đã xong."
+            : $"Đã từ chối đơn #{o.Id}.";
+        return RedirectToAction(nameof(Online), new { tab = o.PaymentStatus == PaymentStatus.RefundPending ? "done" : "active" });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ConfirmRefund(int id, string? note, string? returnTo)
+    {
+        var o = await db.Orders.FirstOrDefaultAsync(x => x.Id == id);
+        if (o == null) return NotFound();
+        if (o.Status != OrderStatus.Cancelled || o.PaymentStatus != PaymentStatus.RefundPending)
+        {
+            TempData["Error"] = "Đơn này không ở trạng thái chờ hoàn tiền.";
+            return returnTo == "detail" ? RedirectToAction(nameof(OrderDetail), new { id }) : RedirectToAction(nameof(Online), new { tab = "done" });
+        }
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (note?.Length > 200)
+        {
+            TempData["Error"] = "Ghi chú hoàn tiền tối đa 200 ký tự.";
+            return returnTo == "detail" ? RedirectToAction(nameof(OrderDetail), new { id }) : RedirectToAction(nameof(Online), new { tab = "done" });
+        }
+        await orders.ConfirmRefundAsync(o, User.GetUserId(), note);
+        TempData["Success"] = $"Đã xác nhận hoàn tiền {Fmt.Money(o.RefundAmount)} cho đơn #{o.Id}.";
+        if (returnTo == "detail") return RedirectToAction(nameof(OrderDetail), new { id });
+        if (returnTo == "history") return RedirectToAction(nameof(History));
+        return RedirectToAction(nameof(Online), new { tab = "done" });
     }
 
     public async Task<IActionResult> OrderDetail(int id)

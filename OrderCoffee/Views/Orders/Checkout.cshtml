@@ -10,11 +10,8 @@
     var addresses = (List<UserAddress>)ViewBag.Addresses;
 }
 <h3 class="mb-3">Thanh toán đơn hàng</h3>
-@if (!User.Identity!.IsAuthenticated)
-{
-    <div class="alert alert-info small">Bạn đặt hàng <b>không cần đăng ký</b>, chỉ cần nhập số điện thoại và địa chỉ giao hàng. <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="/Orders/Checkout">Đăng nhập</a> để tích điểm và dùng voucher.</div>
-}
 <form method="post" asp-action="Checkout">
+    <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
     <div class="row g-4">
         <div class="col-lg-7">
             <div class="card p-3 mb-3">
@@ -30,10 +27,26 @@
                     </div>
                 }
                 <div class="row g-2">
-                    <div class="col-md-6"><label asp-for="Phone" class="form-label"></label><input asp-for="Phone" class="form-control" inputmode="tel" /><span asp-validation-for="Phone" class="text-danger"></span></div>
-                    <div class="col-md-6"><label asp-for="CustomerName" class="form-label"></label><input asp-for="CustomerName" class="form-control" /></div>
-                    <div class="col-12"><label asp-for="Address" class="form-label"></label><input asp-for="Address" class="form-control" placeholder="Số nhà, đường, phường, quận…" /><span asp-validation-for="Address" class="text-danger"></span></div>
-                    <div class="col-12"><label asp-for="Note" class="form-label"></label><input asp-for="Note" class="form-control" /></div>
+                    <div class="col-md-6">
+                        <label asp-for="Phone" class="form-label"></label>
+                        <input asp-for="Phone" class="form-control" inputmode="tel" maxlength="10" placeholder="09xxxxxxxx" />
+                        <span asp-validation-for="Phone" class="text-danger small"></span>
+                    </div>
+                    <div class="col-md-6">
+                        <label asp-for="CustomerName" class="form-label"></label>
+                        <input asp-for="CustomerName" class="form-control" minlength="2" maxlength="100" placeholder="Họ tên người nhận" />
+                        <span asp-validation-for="CustomerName" class="text-danger small"></span>
+                    </div>
+                    <div class="col-12">
+                        <label asp-for="Address" class="form-label"></label>
+                        <input asp-for="Address" class="form-control" minlength="5" maxlength="200" placeholder="Số nhà, đường, phường, quận…" />
+                        <span asp-validation-for="Address" class="text-danger small"></span>
+                    </div>
+                    <div class="col-12">
+                        <label asp-for="Note" class="form-label"></label>
+                        <input asp-for="Note" class="form-control" maxlength="300" />
+                        <span asp-validation-for="Note" class="text-danger small"></span>
+                    </div>
                 </div>
             </div>
 
@@ -45,12 +58,11 @@
 
             <div class="card p-3">
                 <h5>Mã khuyến mãi</h5>
-                @if (!User.Identity!.IsAuthenticated) { <div class="small text-muted mb-2">Voucher chỉ áp dụng cho khách đã đăng nhập.</div> }
                 <div class="input-group mb-2">
-                    <input asp-for="VoucherCode" class="form-control text-uppercase" placeholder="Nhập mã voucher" />
+                    <input asp-for="VoucherCode" class="form-control text-uppercase" maxlength="30" placeholder="Nhập mã voucher" />
                     <button class="btn btn-outline-coffee" name="action" value="preview" formnovalidate>Áp dụng</button>
                 </div>
-                <span asp-validation-for="VoucherCode" class="text-danger"></span>
+                <span asp-validation-for="VoucherCode" class="text-danger small"></span>
                 @if (chk?.Ok == true) { <div class="text-success small mb-2">✔ @chk.Voucher!.Name — giảm @Fmt.Money(chk.Discount)</div> }
                 @if (wallet.Any())
                 {
@@ -81,7 +93,7 @@
                 <div class="d-flex justify-content-between text-success"><span>Giảm giá</span><span>-@Fmt.Money(discount)</span></div>
                 <hr />
                 <div class="d-flex justify-content-between fs-5"><b>Tổng cộng</b><b class="price">@Fmt.Money(subTotal - discount)</b></div>
-                @if (User.IsInRole(Roles.Customer)) { <div class="small text-muted mb-3">Bạn sẽ nhận khoảng @((subTotal - discount) / PromotionService.MoneyPerPoint) điểm khi đơn hoàn thành.</div> }
+                <div class="small text-muted mb-3">Bạn sẽ nhận khoảng @((subTotal - discount) / PromotionService.MoneyPerPoint) điểm khi đơn hoàn thành.</div>
                 <button class="btn btn-coffee btn-lg w-100" name="action" value="place">Đặt hàng</button>
             </div>
         </div>

@@ -8,7 +8,7 @@
     <h3>Bàn &amp; mã QR</h3>
     <div class="d-flex gap-2">
         <a asp-action="TablePrint" asp-route-mode="@mode" class="btn btn-outline-coffee" target="_blank">🖨 In tất cả QR</a>
-        <form method="post" asp-action="TableAdd" class="input-group"><input name="name" class="form-control" placeholder="Tên bàn mới" required /><button class="btn btn-coffee">Thêm</button></form>
+        <form method="post" asp-action="TableAdd" class="input-group"><input name="name" class="form-control" placeholder="Tên bàn mới (2-30 ký tự)" required minlength="2" maxlength="30" /><button class="btn btn-coffee">Thêm</button></form>
     </div>
 </div>
 <div class="card p-3 mb-3">

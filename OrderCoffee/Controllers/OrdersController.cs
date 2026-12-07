@@ -7,11 +7,11 @@ using OrderCoffee.Services;
 
 namespace OrderCoffee.Controllers;
 
-// Order online: khách có tài khoản hoặc khách vãng lai (nhập tên, SĐT, địa chỉ) đều đặt được.
-// Khách vãng lai theo dõi đơn bằng link chứa mã đơn; voucher và điểm chỉ dành cho khách đã đăng nhập.
+// Order online & theo dõi đơn hàng: bắt buộc đăng nhập tài khoản khách hàng để gắn đơn và theo dõi tiến độ.
+[Authorize(Roles = Roles.Customer)]
 public class OrdersController(AppDbContext db, OrderService orders, PromotionService promo, IConfiguration config, EventHub hub) : Controller
 {
-    private int? CustomerId => User.IsInRole(Roles.Customer) ? User.GetUserId() : null;
+    private int CustomerId => User.GetUserId()!.Value;
 
     private async Task LoadCheckoutExtras(int subTotal, VoucherCheck? chk)
     {
@@ -19,12 +19,10 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
         ViewBag.SubTotal = subTotal;
         ViewBag.Check = chk;
         var uid = CustomerId;
-        ViewBag.Wallet = uid == null ? new List<UserVoucher>()
-            : await db.UserVouchers.Include(x => x.Voucher)
-                .Where(x => x.UserId == uid && !x.IsUsed && x.Voucher!.EndAt >= DateTime.Today).ToListAsync();
+        ViewBag.Wallet = await db.UserVouchers.Include(x => x.Voucher)
+            .Where(x => x.UserId == uid && !x.IsUsed && x.Voucher!.EndAt >= DateTime.Today).ToListAsync();
         ViewBag.Public = await db.Vouchers.Where(v => v.IsActive && v.PointCost == 0 && v.EndAt >= DateTime.Today).ToListAsync();
-        ViewBag.Addresses = uid == null ? new List<UserAddress>()
-            : await db.UserAddresses.Where(a => a.UserId == uid).OrderByDescending(a => a.LastUsedAt).Take(6).ToListAsync();
+        ViewBag.Addresses = await db.UserAddresses.Where(a => a.UserId == uid).OrderByDescending(a => a.LastUsedAt).Take(6).ToListAsync();
     }
 
     [HttpGet]
@@ -32,15 +30,11 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
     {
         var cart = HttpContext.Session.GetCart();
         if (cart.Count == 0) return RedirectToAction("Index", "Cart");
-        var vm = new CheckoutVm();
-        if (CustomerId is { } uid)
-        {
-            var u = await db.Users.FindAsync(uid);
-            vm.CustomerName = u!.FullName;
-            vm.Phone = u.Phone;
-            var last = await db.UserAddresses.Where(a => a.UserId == uid).OrderByDescending(a => a.LastUsedAt).FirstOrDefaultAsync();
-            if (last != null) { vm.Phone = last.Phone; vm.Address = last.Address; vm.CustomerName = last.ContactName ?? vm.CustomerName; }
-        }
+        var uid = CustomerId;
+        var u = await db.Users.FindAsync(uid);
+        var vm = new CheckoutVm { CustomerName = u!.FullName, Phone = u.Phone };
+        var last = await db.UserAddresses.Where(a => a.UserId == uid).OrderByDescending(a => a.LastUsedAt).FirstOrDefaultAsync();
+        if (last != null) { vm.Phone = last.Phone; vm.Address = last.Address; vm.CustomerName = last.ContactName ?? vm.CustomerName; }
         await LoadCheckoutExtras(cart.Sum(c => c.LineTotal), null);
         return View(vm);
     }
@@ -52,6 +46,20 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
         if (cart.Count == 0) return RedirectToAction("Index", "Cart");
         var uid = CustomerId;
 
+        vm.CustomerName = vm.CustomerName?.Trim() ?? "";
+        vm.Phone = vm.Phone?.Trim() ?? "";
+        vm.Address = vm.Address?.Trim() ?? "";
+        vm.Note = string.IsNullOrWhiteSpace(vm.Note) ? null : vm.Note.Trim();
+        vm.VoucherCode = string.IsNullOrWhiteSpace(vm.VoucherCode) ? null : vm.VoucherCode.Trim();
+
+        if (action != "preview")
+        {
+            if (vm.CustomerName.Length is < 2 or > 100)
+                ModelState.AddModelError(nameof(vm.CustomerName), "Tên người nhận từ 2 đến 100 ký tự.");
+            if (vm.Address.Length is < 5 or > 200)
+                ModelState.AddModelError(nameof(vm.Address), "Địa chỉ giao hàng từ 5 đến 200 ký tự.");
+        }
+
         var (items, error) = await orders.BuildItemsAsync(cart);
         if (error != null) ModelState.AddModelError("", error);
         var subTotal = items.Sum(i => i.LineTotal);
@@ -60,7 +68,12 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
 
         if (!ModelState.IsValid || action == "preview")
         {
-            if (action == "preview") { ModelState.Remove(nameof(vm.Address)); ModelState.Remove(nameof(vm.Phone)); }
+            if (action == "preview")
+            {
+                ModelState.Remove(nameof(vm.CustomerName));
+                ModelState.Remove(nameof(vm.Address));
+                ModelState.Remove(nameof(vm.Phone));
+            }
             await LoadCheckoutExtras(subTotal, chk);
             return View(vm);
         }
@@ -68,20 +81,18 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
         var order = new Order
         {
             Type = OrderType.Online, Status = OrderStatus.Pending, UserId = uid,
-            DeliveryType = DeliveryType.Delivery, CustomerName = vm.CustomerName?.Trim(), Phone = vm.Phone,
-            Address = vm.Address.Trim(),
-            Note = vm.Note?.Trim(), PaymentMethod = vm.PaymentMethod
+            DeliveryType = DeliveryType.Delivery, CustomerName = vm.CustomerName, Phone = vm.Phone,
+            Address = vm.Address, Note = vm.Note, PaymentMethod = vm.PaymentMethod
         };
         order.Items.AddRange(items);
         PromotionService.Recalc(order, null);
         promo.Apply(order, chk);
         db.Orders.Add(order);
-        if (uid != null) await SaveAddressAsync(uid.Value, order);
+        await SaveAddressAsync(uid, order);
         await db.SaveChangesAsync();
 
         HttpContext.Session.ClearCart();
-        HttpContext.Session.SetString("LastOrderCode", order.Code);
-        TempData["Success"] = "Đặt hàng thành công! Quán sẽ xác nhận đơn của bạn trong ít phút. Hãy lưu lại link trang này để theo dõi đơn.";
+        TempData["Success"] = "Đặt hàng thành công! Bạn có thể theo dõi trạng thái đơn trực tiếp tại đây hoặc trong mục Đơn của tôi.";
         return RedirectToAction(nameof(Details), new { code = order.Code });
     }
 
@@ -99,7 +110,6 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
         }
     }
 
-    [Authorize(Roles = Roles.Customer)]
     public async Task<IActionResult> Index()
     {
         var uid = CustomerId;
@@ -111,32 +121,48 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
     [HttpGet("Orders/Details/{code}")]
     public async Task<IActionResult> Details(string code)
     {
-        var o = await db.Orders.Include(x => x.Items).Include(x => x.Voucher).FirstOrDefaultAsync(x => x.Code == code);
+        var uid = CustomerId;
+        var o = await db.Orders.Include(x => x.Items).Include(x => x.Voucher)
+            .FirstOrDefaultAsync(x => x.Code == code && x.UserId == uid);
         if (o == null) return NotFound();
         ViewBag.Bank = config.GetSection("Shop");
-        ViewBag.IsOwner = CustomerId != null && o.UserId == CustomerId;
+        ViewBag.IsOwner = true;
         ViewBag.Reviewed = (await db.Reviews.Where(r => r.OrderId == o.Id).ToListAsync()).ToDictionary(r => r.ProductId);
-        ViewBag.CanReview = o.Status == OrderStatus.Completed && (o.UserId == null || o.UserId == CustomerId);
+        ViewBag.CanReview = o.Status == OrderStatus.Completed;
         return View(o);
     }
 
     // SSE: trang theo dõi đơn tự cập nhật khi quán đổi trạng thái
     [HttpGet("Orders/Stream/{code}")]
-    public async Task Stream(string code) => await Sse.StreamAsync(HttpContext, hub, "order:" + code);
+    public async Task Stream(string code)
+    {
+        var uid = CustomerId;
+        if (!await db.Orders.AnyAsync(x => x.Code == code && x.UserId == uid)) { Response.StatusCode = 404; return; }
+        await Sse.StreamAsync(HttpContext, hub, "order:" + code);
+    }
 
     // Polling dự phòng cho trang theo dõi đơn
     [HttpGet("Orders/Status/{code}")]
     public async Task<IActionResult> Status(string code)
     {
-        var o = await db.Orders.AsNoTracking().FirstOrDefaultAsync(x => x.Code == code);
+        var uid = CustomerId;
+        var o = await db.Orders.AsNoTracking().FirstOrDefaultAsync(x => x.Code == code && x.UserId == uid);
         if (o == null) return NotFound();
-        return Json(new { status = o.Status.ToString(), text = Fmt.Status(o.Status), color = Fmt.StatusColor(o.Status), paid = o.PaymentStatus == PaymentStatus.Paid });
+        return Json(new
+        {
+            status = o.Status.ToString(),
+            text = Fmt.Status(o.Status),
+            color = Fmt.StatusColor(o.Status),
+            paid = o.PaymentStatus == PaymentStatus.Paid,
+            paymentStatus = o.PaymentStatus.ToString()
+        });
     }
 
     [HttpPost("Orders/Cancel/{code}"), ValidateAntiForgeryToken]
     public async Task<IActionResult> Cancel(string code)
     {
-        var o = await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Code == code);
+        var uid = CustomerId;
+        var o = await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Code == code && x.UserId == uid);
         if (o == null) return NotFound();
         if (o.Status != OrderStatus.Pending)
         {
@@ -144,20 +170,33 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
             return RedirectToAction(nameof(Details), new { code });
         }
         await orders.CancelAsync(o, "Khách hủy đơn");
-        TempData["Success"] = "Đã hủy đơn. Voucher (nếu có) đã được hoàn lại.";
+        TempData["Success"] = o.PaymentStatus == PaymentStatus.RefundPending
+            ? $"Đã hủy đơn. Yêu cầu hoàn tiền {Fmt.Money(o.RefundAmount)} đã được ghi nhận, quán sẽ hoàn tiền cho bạn."
+            : "Đã hủy đơn. Voucher (nếu có) đã được hoàn lại.";
         return RedirectToAction(nameof(Details), new { code });
     }
 
-    // Khách chấm sao + nhận xét từng món sau khi đơn hoàn thành (chủ đơn, hoặc người giữ link nếu là khách vãng lai)
+    // Khách chấm sao + nhận xét từng món sau khi đơn hoàn thành
     [HttpPost("Orders/Review/{code}"), ValidateAntiForgeryToken]
     public async Task<IActionResult> Review(string code, int productId, int rating, string? comment)
     {
-        var o = await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Code == code);
+        var uid = CustomerId;
+        var o = await db.Orders.Include(x => x.Items).FirstOrDefaultAsync(x => x.Code == code && x.UserId == uid);
         if (o == null) return NotFound();
-        if (o.UserId != null && o.UserId != CustomerId) return Forbid();
-        if (o.Status != OrderStatus.Completed || !o.Items.Any(i => i.ProductId == productId) || rating is < 1 or > 5)
+        if (o.Status != OrderStatus.Completed || !o.Items.Any(i => i.ProductId == productId))
         {
             TempData["Error"] = "Chỉ đánh giá được món của đơn đã hoàn thành.";
+            return RedirectToAction(nameof(Details), new { code });
+        }
+        if (rating is < 1 or > 5)
+        {
+            TempData["Error"] = "Vui lòng chọn số sao từ 1 đến 5.";
+            return RedirectToAction(nameof(Details), new { code });
+        }
+        comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+        if (comment?.Length > 500)
+        {
+            TempData["Error"] = "Nhận xét tối đa 500 ký tự.";
             return RedirectToAction(nameof(Details), new { code });
         }
         if (await db.Reviews.AnyAsync(r => r.OrderId == o.Id && r.ProductId == productId))
@@ -165,19 +204,18 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
             TempData["Error"] = "Bạn đã đánh giá món này rồi.";
             return RedirectToAction(nameof(Details), new { code });
         }
-        comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
         db.Reviews.Add(new Review
         {
             OrderId = o.Id, ProductId = productId, UserId = o.UserId, Rating = rating,
-            Comment = comment is { Length: > 500 } ? comment[..500] : comment,
-            ReviewerName = string.IsNullOrWhiteSpace(o.CustomerName) ? "Khách" : o.CustomerName!
+            Comment = comment,
+            ReviewerName = string.IsNullOrWhiteSpace(o.CustomerName) ? (User.Identity?.Name ?? "Khách") : o.CustomerName!
         });
         await db.SaveChangesAsync();
         TempData["Success"] = "Cảm ơn bạn đã đánh giá!";
         return RedirectToAction(nameof(Details), new { code });
     }
 
-    [Authorize(Roles = Roles.Customer), HttpPost("Orders/Reorder/{code}"), ValidateAntiForgeryToken]
+    [HttpPost("Orders/Reorder/{code}"), ValidateAntiForgeryToken]
     public async Task<IActionResult> Reorder(string code)
     {
         var uid = CustomerId;

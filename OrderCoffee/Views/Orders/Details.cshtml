@@ -7,16 +7,27 @@
         isDelivery ? (OrderStatus.Delivering, "Đang giao") : (OrderStatus.Ready, "Sẵn sàng lấy"), (OrderStatus.Completed, "Hoàn thành") };
     var cur = steps.FindIndex(x => x.S == Model.Status);
 }
-@if (Model.UserId == null && Model.Status != OrderStatus.Cancelled)
-{
-    <div class="alert alert-info small">📌 Bạn đặt không cần tài khoản. <b>Lưu lại link trang này</b> (hoặc chụp màn hình) để theo dõi đơn. <a asp-controller="Account" asp-action="Register">Đăng ký</a> để tích điểm cho các đơn sau.</div>
-}
-<div data-sse-url="/Orders/Stream/@Model.Code" data-poll-url="@Url.Action("Status", new { code = Model.Code })" data-poll-state="@Model.Status"></div>
+<div data-sse-url="/Orders/Stream/@Model.Code" data-poll-url="@Url.Action("Status", new { code = Model.Code })" data-poll-state="@Model.Status" data-pay-state="@Model.PaymentStatus"></div>
 <h3 class="mb-3">Đơn #@Model.Id <span class="badge text-bg-@Fmt.StatusColor(Model.Status) fs-6">@Fmt.Status(Model.Status)</span></h3>
 
 @if (Model.Status == OrderStatus.Cancelled)
 {
-    <div class="alert alert-danger">Đơn đã bị hủy. @Model.CancelReason</div>
+    <div class="alert alert-danger">
+        <div><b>Đơn đã bị hủy.</b> @Model.CancelReason</div>
+        @if (Model.PaymentStatus == PaymentStatus.RefundPending)
+        {
+            <div class="mt-2 p-2 bg-warning-subtle text-dark rounded border border-warning">
+                ⏳ <b>Đang chờ hoàn tiền: @Fmt.Money(Model.RefundAmount)</b> — Quán đã ghi nhận yêu cầu và sẽ hoàn tiền lại cho bạn.
+            </div>
+        }
+        else if (Model.PaymentStatus == PaymentStatus.Refunded)
+        {
+            <div class="mt-2 p-2 bg-info-subtle text-dark rounded border border-info">
+                💸 <b>Đã hoàn tiền: @Fmt.Money(Model.RefundAmount)</b> lúc @Model.RefundedAt?.ToString("dd/MM/yyyy HH:mm")
+                @if (!string.IsNullOrWhiteSpace(Model.RefundNote)) { <span>— @Model.RefundNote</span> }
+            </div>
+        }
+    </div>
 }
 else
 {
@@ -92,7 +103,7 @@ else
             @if (isDelivery) { <div>📍 @Model.Address</div> }
             @if (Model.Note != null) { <div class="text-muted">📝 @Model.Note</div> }
             <hr class="my-2" />
-            <div>Thanh toán: <b>@Fmt.Payment(Model.PaymentMethod)</b> — @(Model.PaymentStatus == PaymentStatus.Paid ? "Đã thanh toán" : "Chưa thanh toán")</div>
+            <div>Thanh toán: <b>@Fmt.Payment(Model.PaymentMethod)</b> — <span class="badge text-bg-@Fmt.PaymentStatusColor(Model.PaymentStatus)">@Fmt.PaymentStatusText(Model.PaymentStatus)</span></div>
         </div>
         @if (Model.PaymentMethod == PaymentMethod.BankTransfer && Model.PaymentStatus == PaymentStatus.Unpaid && Model.Status != OrderStatus.Cancelled)
         {

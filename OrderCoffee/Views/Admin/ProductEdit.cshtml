@@ -5,10 +5,10 @@
     <input type="hidden" asp-for="Id" />
     <div asp-validation-summary="ModelOnly" class="text-danger"></div>
     <div class="mb-3"><label asp-for="CategoryId" class="form-label">Danh mục</label>
-        <select asp-for="CategoryId" class="form-select" asp-items="@(new SelectList(cats, "Id", "Name", Model.CategoryId))"></select></div>
-    <div class="mb-3"><label asp-for="Name" class="form-label">Tên món</label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="text-danger"></span></div>
-    <div class="mb-3"><label asp-for="Description" class="form-label">Mô tả</label><input asp-for="Description" class="form-control" /></div>
-    <div class="mb-3"><label asp-for="Price" class="form-label">Giá (đ)</label><input asp-for="Price" class="form-control" /><span asp-validation-for="Price" class="text-danger"></span></div>
+        <select asp-for="CategoryId" class="form-select" asp-items="@(new SelectList(cats, "Id", "Name", Model.CategoryId))"></select><span asp-validation-for="CategoryId" class="text-danger small"></span></div>
+    <div class="mb-3"><label asp-for="Name" class="form-label">Tên món</label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="text-danger small"></span></div>
+    <div class="mb-3"><label asp-for="Description" class="form-label">Mô tả</label><input asp-for="Description" class="form-control" /><span asp-validation-for="Description" class="text-danger small"></span></div>
+    <div class="mb-3"><label asp-for="Price" class="form-label">Giá (đ)</label><input asp-for="Price" class="form-control" /><span asp-validation-for="Price" class="text-danger small"></span></div>
     <div class="form-check mb-3"><input asp-for="IsAvailable" class="form-check-input" /><label asp-for="IsAvailable" class="form-check-label">Đang bán</label></div>
     <div><button class="btn btn-coffee">Lưu</button> <a asp-action="Products" class="btn btn-link">Hủy</a></div>
 </form>

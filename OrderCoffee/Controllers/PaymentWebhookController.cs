@@ -79,10 +79,10 @@ public class PaymentWebhookController(AppDbContext db, PromotionService promo, I
             return Ok(new { success = false, message = "Order not found" });
         }
 
-        // 4. Nếu đơn đã thanh toán hoặc đã hủy thì bỏ qua
-        if (order.PaymentStatus == PaymentStatus.Paid)
+        // 4. Nếu đơn đã thanh toán, đang/đã hoàn tiền hoặc đã hủy thì bỏ qua
+        if (order.PaymentStatus is PaymentStatus.Paid or PaymentStatus.RefundPending or PaymentStatus.Refunded)
         {
-            return Ok(new { success = true, message = "Order already paid" });
+            return Ok(new { success = true, message = "Order already paid/refunded" });
         }
         if (order.Status == OrderStatus.Cancelled)
         {

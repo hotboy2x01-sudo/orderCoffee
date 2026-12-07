@@ -2,13 +2,19 @@
 @{
     ViewData["Title"] = "Đơn online";
     var tab = (string)ViewBag.Tab;
+    int pendingRefunds = ViewBag.PendingRefundCount is int r ? r : 0;
 }
 @if (tab == "active") { <div data-autorefresh="10"></div> }
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h3 class="mb-0">Đơn online</h3>
     <ul class="nav nav-pills">
         <li class="nav-item"><a class="nav-link @(tab == "active" ? "active" : "")" asp-action="Online" asp-route-tab="active">Đang xử lý</a></li>
-        <li class="nav-item"><a class="nav-link @(tab == "done" ? "active" : "")" asp-action="Online" asp-route-tab="done">Đã xong</a></li>
+        <li class="nav-item">
+            <a class="nav-link @(tab == "done" ? "active" : "")" asp-action="Online" asp-route-tab="done">
+                Đã xong
+                @if (pendingRefunds > 0) { <span class="badge bg-warning text-dark ms-1">@pendingRefunds chờ hoàn tiền</span> }
+            </a>
+        </li>
     </ul>
 </div>
 @if (!Model.Any()) { <p class="text-muted">Không có đơn nào.</p> }
@@ -24,13 +30,13 @@
             OrderStatus.Ready or OrderStatus.Delivering => o.PaymentStatus == PaymentStatus.Paid ? "Hoàn thành" : "Hoàn thành & đã thu tiền",
             _ => ""
         };
-        <div class="card p-3 @(o.Status == OrderStatus.Pending ? "border border-danger" : "")">
+        <div class="card p-3 @(o.Status == OrderStatus.Pending ? "border border-danger" : o.PaymentStatus == PaymentStatus.RefundPending ? "border border-warning border-2" : "")">
             <div class="d-flex justify-content-between flex-wrap gap-2">
                 <div>
                     <a asp-action="OrderDetail" asp-route-id="@o.Id" class="fw-bold">#@o.Id</a>
                     <span class="badge text-bg-@Fmt.StatusColor(o.Status)">@Fmt.Status(o.Status)</span>
                     <span class="badge text-bg-light border">@(o.DeliveryType == DeliveryType.Delivery ? "🛵 Giao hàng" : "🏪 Tự lấy")</span>
-                    <span class="badge text-bg-light border">@Fmt.Payment(o.PaymentMethod) · @(o.PaymentStatus == PaymentStatus.Paid ? "đã thu" : "chưa thu")</span>
+                    <span class="badge text-bg-@Fmt.PaymentStatusColor(o.PaymentStatus)">@Fmt.Payment(o.PaymentMethod) · @Fmt.PaymentStatusText(o.PaymentStatus)</span>
                     <div class="small text-muted">@o.CreatedAt.ToString("HH:mm dd/MM") · @(string.IsNullOrWhiteSpace(o.CustomerName) ? "Khách" : o.CustomerName) · @o.Phone</div>
                     @if (o.Address != null) { <div class="small">📍 @o.Address</div> }
                     @if (o.Note != null) { <div class="small text-muted">📝 @o.Note</div> }
@@ -46,13 +52,31 @@
                     <form method="post" asp-action="Advance" asp-route-id="@o.Id"><input type="hidden" name="tab" value="@tab" /><button class="btn btn-coffee">@nextText →</button></form>
                     @if (o.Status == OrderStatus.Pending || o.Status == OrderStatus.Confirmed)
                     {
-                        <form method="post" asp-action="RejectOnline" asp-route-id="@o.Id" onsubmit="var r = prompt('Lý do từ chối?', 'Quán hết nguyên liệu'); if (r === null) return false; this.reason.value = r;">
-                            <input type="hidden" name="reason" /><button class="btn btn-outline-danger">Từ chối</button>
+                        var rejectLabel = o.PaymentStatus == PaymentStatus.Paid ? "Từ chối & hoàn tiền" : "Từ chối";
+                        <form method="post" asp-action="RejectOnline" asp-route-id="@o.Id" onsubmit="var r = prompt('Lý do từ chối?', 'Quán hết nguyên liệu'); if (r === null) return false; if (r.trim().length < 2) { alert('Nhập lý do từ 2 ký tự trở lên.'); return false; } this.reason.value = r.trim();">
+                            <input type="hidden" name="reason" /><button class="btn btn-outline-danger">@rejectLabel</button>
                         </form>
                     }
                 </div>
             }
-            @if (o.Status == OrderStatus.Cancelled) { <div class="text-danger small">Lý do hủy: @o.CancelReason</div> }
+            @if (o.Status == OrderStatus.Cancelled)
+            {
+                <div class="text-danger small">Lý do hủy: @o.CancelReason</div>
+                @if (o.PaymentStatus == PaymentStatus.RefundPending)
+                {
+                    <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 mt-2 mb-0">
+                        <span>⏳ <b>Cần hoàn tiền: @Fmt.Money(o.RefundAmount)</b> (khách đã chuyển khoản/thanh toán trước)</span>
+                        <form method="post" asp-action="ConfirmRefund" asp-route-id="@o.Id" onsubmit="var n = prompt('Ghi chú hoàn tiền (vd: mã GD hoàn):', 'Đã chuyển khoản hoàn tiền'); if (n === null) return false; this.note.value = n.trim();">
+                            <input type="hidden" name="note" />
+                            <button class="btn btn-sm btn-success">💸 Xác nhận đã hoàn tiền</button>
+                        </form>
+                    </div>
+                }
+                else if (o.PaymentStatus == PaymentStatus.Refunded)
+                {
+                    <div class="small text-info mt-1">💸 Đã hoàn tiền @Fmt.Money(o.RefundAmount) lúc @o.RefundedAt?.ToString("HH:mm dd/MM")@(!string.IsNullOrWhiteSpace(o.RefundNote) ? $" ({o.RefundNote})" : "")</div>
+                }
+            }
         </div>
     }
 </div>

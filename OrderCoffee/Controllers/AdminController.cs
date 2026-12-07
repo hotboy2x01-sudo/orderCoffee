@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -31,6 +32,7 @@ public class AdminController(AppDbContext db, IConfiguration config) : Controlle
     {
         var f = (from ?? DateTime.Today.AddDays(-6)).Date;
         var t = (to ?? DateTime.Today).Date;
+        if (f > t) (f, t) = (t, f);
         var end = t.AddDays(1);
         var done = await db.Orders.Include(o => o.Items)
             .Where(o => o.Status == OrderStatus.Completed && o.PaidAt >= f && o.PaidAt < end).ToListAsync();
@@ -62,6 +64,12 @@ public class AdminController(AppDbContext db, IConfiguration config) : Controlle
     public async Task<IActionResult> CategoryEdit(Category m)
     {
         ModelState.Remove(nameof(m.Products));
+        m.Name = m.Name?.Trim() ?? "";
+        m.Icon = m.Icon?.Trim() ?? "";
+        if (m.Name.Length is < 2 or > 50)
+            ModelState.AddModelError(nameof(m.Name), "Tên danh mục từ 2 đến 50 ký tự.");
+        if (await db.Categories.AnyAsync(c => c.Name.ToLower() == m.Name.ToLower() && c.Id != m.Id))
+            ModelState.AddModelError(nameof(m.Name), "Tên danh mục đã tồn tại.");
         if (!ModelState.IsValid) return View(m);
         if (m.Id == 0) db.Categories.Add(m); else db.Categories.Update(m);
         await db.SaveChangesAsync();
@@ -92,6 +100,12 @@ public class AdminController(AppDbContext db, IConfiguration config) : Controlle
     public async Task<IActionResult> ProductEdit(Product m)
     {
         ModelState.Remove(nameof(m.Category));
+        m.Name = m.Name?.Trim() ?? "";
+        m.Description = string.IsNullOrWhiteSpace(m.Description) ? null : m.Description.Trim();
+        if (m.Name.Length is < 2 or > 100)
+            ModelState.AddModelError(nameof(m.Name), "Tên món từ 2 đến 100 ký tự.");
+        if (!await db.Categories.AnyAsync(c => c.Id == m.CategoryId))
+            ModelState.AddModelError(nameof(m.CategoryId), "Danh mục không tồn tại.");
         if (!ModelState.IsValid)
         {
             ViewBag.Categories = await db.Categories.OrderBy(c => c.SortOrder).ToListAsync();
@@ -136,9 +150,17 @@ public class AdminController(AppDbContext db, IConfiguration config) : Controlle
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> TableAdd(string name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return RedirectToAction(nameof(Tables));
-        db.Tables.Add(new CafeTable { Name = name.Trim(), Code = SeedData.NewTableCode() });
-        await db.SaveChangesAsync();
+        name = name?.Trim() ?? "";
+        if (name.Length is < 2 or > 30)
+            TempData["Error"] = "Tên bàn phải từ 2 đến 30 ký tự.";
+        else if (await db.Tables.AnyAsync(t => t.Name.ToLower() == name.ToLower()))
+            TempData["Error"] = $"Bàn \"{name}\" đã tồn tại.";
+        else
+        {
+            db.Tables.Add(new CafeTable { Name = name, Code = SeedData.NewTableCode() });
+            await db.SaveChangesAsync();
+            TempData["Success"] = $"Đã thêm {name}.";
+        }
         return RedirectToAction(nameof(Tables));
     }
 
@@ -203,9 +225,14 @@ public class AdminController(AppDbContext db, IConfiguration config) : Controlle
     public async Task<IActionResult> VoucherEdit(Voucher m)
     {
         m.Code = (m.Code ?? "").Trim().ToUpperInvariant();
-        if (m.Type == VoucherType.Percent && m.Value > 100) ModelState.AddModelError(nameof(m.Value), "Phần trăm tối đa 100");
-        if (m.EndAt < m.StartAt) ModelState.AddModelError(nameof(m.EndAt), "Ngày kết thúc phải sau ngày bắt đầu");
-        if (await db.Vouchers.AnyAsync(v => v.Code == m.Code && v.Id != m.Id)) ModelState.AddModelError(nameof(m.Code), "Mã đã tồn tại");
+        m.Name = (m.Name ?? "").Trim();
+        if (m.Code.Length is < 3 or > 30) ModelState.AddModelError(nameof(m.Code), "Mã từ 3 đến 30 ký tự.");
+        if (m.Name.Length is < 2 or > 100) ModelState.AddModelError(nameof(m.Name), "Tên hiển thị từ 2 đến 100 ký tự.");
+        if (m.Type == VoucherType.Percent && m.Value > 100) ModelState.AddModelError(nameof(m.Value), "Phần trăm tối đa 100.");
+        if (m.EndAt < m.StartAt) ModelState.AddModelError(nameof(m.EndAt), "Ngày kết thúc phải sau ngày bắt đầu.");
+        if (m.UsageLimit.HasValue && m.PerUserLimit.HasValue && m.PerUserLimit > m.UsageLimit)
+            ModelState.AddModelError(nameof(m.PerUserLimit), "Lượt/người không được vượt quá tổng lượt dùng.");
+        if (await db.Vouchers.AnyAsync(v => v.Code == m.Code && v.Id != m.Id)) ModelState.AddModelError(nameof(m.Code), "Mã đã tồn tại.");
         if (!ModelState.IsValid) return View(m);
         if (m.Id == 0) db.Vouchers.Add(m);
         else
@@ -254,13 +281,20 @@ public class AdminController(AppDbContext db, IConfiguration config) : Controlle
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> StaffCreate(string fullName, string phone, string password, string role = Roles.Staff)
     {
-        if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(phone) || password?.Length < 6)
-            TempData["Error"] = "Nhập đủ họ tên, số điện thoại và mật khẩu (>= 6 ký tự).";
-        else if (await db.Users.AnyAsync(u => u.Phone == phone)) TempData["Error"] = "Số điện thoại đã tồn tại.";
+        fullName = fullName?.Trim() ?? "";
+        phone = phone?.Trim() ?? "";
+        if (fullName.Length is < 2 or > 100)
+            TempData["Error"] = "Họ tên phải từ 2 đến 100 ký tự.";
+        else if (!Regex.IsMatch(phone, @"^0\d{9}$"))
+            TempData["Error"] = "Số điện thoại phải gồm 10 số, bắt đầu bằng 0.";
+        else if (string.IsNullOrWhiteSpace(password) || password.Length is < 6 or > 100)
+            TempData["Error"] = "Mật khẩu phải từ 6 đến 100 ký tự (không chỉ gồm khoảng trắng).";
+        else if (await db.Users.AnyAsync(u => u.Phone == phone))
+            TempData["Error"] = "Số điện thoại đã tồn tại.";
         else
         {
-            var u = new User { FullName = fullName.Trim(), Phone = phone.Trim(), Role = role == Roles.Admin ? Roles.Admin : Roles.Staff };
-            u.PasswordHash = new PasswordHasher<User>().HashPassword(u, password!);
+            var u = new User { FullName = fullName, Phone = phone, Role = role == Roles.Admin ? Roles.Admin : Roles.Staff };
+            u.PasswordHash = new PasswordHasher<User>().HashPassword(u, password);
             db.Users.Add(u);
             await db.SaveChangesAsync();
             TempData["Success"] = "Đã tạo tài khoản nhân viên.";

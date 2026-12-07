@@ -1,8 +1,8 @@
 @model List<Order>
 @{ ViewData["Title"] = "Lịch sử đơn"; }
 <h3 class="mb-3">Lịch sử đơn (100 đơn gần nhất)</h3>
-<table class="table table-sm table-hover bg-white">
-    <thead><tr><th>#</th><th>Thời gian</th><th>Loại</th><th>Khách</th><th>Thanh toán</th><th>Trạng thái</th><th class="text-end">Tổng</th></tr></thead>
+<table class="table table-sm table-hover bg-white align-middle">
+    <thead><tr><th>#</th><th>Thời gian</th><th>Loại</th><th>Khách</th><th>Thanh toán</th><th>Trạng thái</th><th class="text-end">Tổng</th><th></th></tr></thead>
     @foreach (var o in Model)
     {
         <tr>
@@ -10,9 +10,28 @@
             <td>@o.UpdatedAt.ToString("dd/MM HH:mm")</td>
             <td>@(o.Type == OrderType.Online ? "Online" : o.Table?.Name ?? "Tại bàn")</td>
             <td>@(o.User?.FullName ?? o.CustomerName ?? "Vãng lai")</td>
-            <td>@(o.PaymentStatus == PaymentStatus.Paid ? Fmt.Payment(o.PaymentMethod) : "—")</td>
+            <td>
+                @if (o.PaymentStatus == PaymentStatus.Unpaid)
+                {
+                    <span class="text-muted">—</span>
+                }
+                else
+                {
+                    <span class="badge text-bg-@Fmt.PaymentStatusColor(o.PaymentStatus)">@Fmt.Payment(o.PaymentMethod) · @Fmt.PaymentStatusText(o.PaymentStatus)</span>
+                }
+            </td>
             <td><span class="badge text-bg-@Fmt.StatusColor(o.Status)">@Fmt.Status(o.Status)</span></td>
             <td class="text-end">@Fmt.Money(o.Total)</td>
+            <td class="text-end">
+                @if (o.Status == OrderStatus.Cancelled && o.PaymentStatus == PaymentStatus.RefundPending)
+                {
+                    <form method="post" asp-action="ConfirmRefund" asp-route-id="@o.Id" class="d-inline" onsubmit="var n = prompt('Ghi chú hoàn tiền:', 'Đã chuyển khoản hoàn tiền'); if (n === null) return false; this.note.value = n.trim();">
+                        <input type="hidden" name="returnTo" value="history" />
+                        <input type="hidden" name="note" />
+                        <button class="btn btn-xs btn-sm btn-success">💸 Hoàn tiền</button>
+                    </form>
+                }
+            </td>
         </tr>
     }
 </table>

@@ -15,6 +15,10 @@
                 </div>
                 <div class="text-end">
                     <span class="badge text-bg-@Fmt.StatusColor(o.Status)">@Fmt.Status(o.Status)</span>
+                    @if (o.PaymentStatus is PaymentStatus.RefundPending or PaymentStatus.Refunded)
+                    {
+                        <span class="badge text-bg-@Fmt.PaymentStatusColor(o.PaymentStatus)">@Fmt.PaymentStatusText(o.PaymentStatus)</span>
+                    }
                     <div class="price">@Fmt.Money(o.Total)</div>
                 </div>
             </div>

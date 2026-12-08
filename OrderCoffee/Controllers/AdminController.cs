@@ -130,6 +130,11 @@ public class AdminController(AppDbContext db, IConfiguration config) : Controlle
     {
         var p = await db.Products.FindAsync(id);
         if (p == null) return NotFound();
+        if (!p.IsAvailable && p.Stock == 0)
+        {
+            TempData["Error"] = $"Món \"{p.Name}\" đang có tồn kho = 0, hãy nhập thêm tồn kho trước khi mở bán.";
+            return RedirectToAction(nameof(Products));
+        }
         p.IsAvailable = !p.IsAvailable;
         await db.SaveChangesAsync();
         return RedirectToAction(nameof(Products));

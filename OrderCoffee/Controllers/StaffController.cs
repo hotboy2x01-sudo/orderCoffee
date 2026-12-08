@@ -372,4 +372,40 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
             .OrderByDescending(o => o.UpdatedAt).Take(100).ToListAsync();
         return View(list);
     }
+
+    // ---------- Kho hàng (Staff & Admin) ----------
+    public async Task<IActionResult> Inventory(string? filter)
+    {
+        var all = await db.Products.Include(p => p.Category)
+            .OrderBy(p => p.Stock == null).ThenBy(p => p.Stock).ThenBy(p => p.Name)
+            .ToListAsync();
+        ViewBag.Filter = filter ?? "all";
+        ViewBag.LowCount = all.Count(p => p.Stock is > 0 and <= 5);
+        ViewBag.OutCount = all.Count(p => p.Stock == 0 || !p.IsAvailable);
+        var list = filter switch
+        {
+            "low" => all.Where(p => p.Stock is > 0 and <= 5).ToList(),
+            "out" => all.Where(p => p.Stock == 0 || !p.IsAvailable).ToList(),
+            _ => all
+        };
+        return View(list);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateStock(int id, int? stock, string? filter)
+    {
+        var p = await db.Products.FindAsync(id);
+        if (p == null) return NotFound();
+        if (stock is < 0)
+        {
+            TempData["Error"] = "Tồn kho phải từ 0 trở lên.";
+            return RedirectToAction(nameof(Inventory), new { filter });
+        }
+        p.Stock = stock;
+        if (stock == 0) p.IsAvailable = false;
+        else if (stock > 0) p.IsAvailable = true;
+        await db.SaveChangesAsync();
+        TempData["Success"] = $"Đã cập nhật tồn kho \"{p.Name}\": {(stock.HasValue ? stock.Value.ToString() : "Không giới hạn")}.";
+        return RedirectToAction(nameof(Inventory), new { filter });
+    }
 }

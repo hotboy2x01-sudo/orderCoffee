@@ -1,0 +1,60 @@
+@model List<Product>
+@{
+    ViewData["Title"] = "Kho hàng";
+    var filter = (string)ViewBag.Filter;
+    int lowCount = ViewBag.LowCount is int l ? l : 0;
+    int outCount = ViewBag.OutCount is int o ? o : 0;
+}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h3 class="mb-0">📦 Kho hàng</h3>
+    <ul class="nav nav-pills">
+        <li class="nav-item"><a class="nav-link @(filter == "all" ? "active" : "")" asp-action="Inventory" asp-route-filter="all">Tất cả</a></li>
+        <li class="nav-item">
+            <a class="nav-link @(filter == "low" ? "active" : "")" asp-action="Inventory" asp-route-filter="low">
+                Sắp hết @if (lowCount > 0) { <span class="badge bg-warning text-dark ms-1">@lowCount</span> }
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link @(filter == "out" ? "active" : "")" asp-action="Inventory" asp-route-filter="out">
+                Hết hàng @if (outCount > 0) { <span class="badge bg-danger ms-1">@outCount</span> }
+            </a>
+        </li>
+    </ul>
+</div>
+
+<table class="table bg-white align-middle">
+    <thead><tr><th>Món</th><th>Danh mục</th><th class="text-end">Giá</th><th>Trạng thái</th><th>Cập nhật tồn kho</th></tr></thead>
+    @foreach (var p in Model)
+    {
+        <tr>
+            <td><b>@p.Name</b></td>
+            <td>@p.Category?.Icon @p.Category?.Name</td>
+            <td class="text-end">@Fmt.Money(p.Price)</td>
+            <td>
+                @if (!p.IsAvailable || p.Stock == 0)
+                {
+                    <span class="badge text-bg-danger">Hết hàng</span>
+                }
+                else if (p.Stock is > 0 and <= 5)
+                {
+                    <span class="badge text-bg-warning">Sắp hết (@p.Stock)</span>
+                }
+                else if (p.Stock == null)
+                {
+                    <span class="badge text-bg-light border">Không giới hạn</span>
+                }
+                else
+                {
+                    <span class="badge text-bg-success">Còn @p.Stock</span>
+                }
+            </td>
+            <td>
+                <form method="post" asp-action="UpdateStock" asp-route-id="@p.Id" class="d-flex gap-1 align-items-center">
+                    <input type="hidden" name="filter" value="@filter" />
+                    <input type="number" name="stock" value="@p.Stock" min="0" max="1000000" placeholder="∞" class="form-control form-control-sm" style="width:90px" />
+                    <button class="btn btn-sm btn-outline-coffee">Lưu</button>
+                </form>
+            </td>
+        </tr>
+    }
+</table>

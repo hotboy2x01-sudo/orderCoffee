@@ -17,7 +17,7 @@ namespace OrderCoffee.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "8.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -29,6 +29,9 @@ namespace OrderCoffee.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AssignedStaffId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Code")
                         .IsRequired()
@@ -44,6 +47,8 @@ namespace OrderCoffee.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AssignedStaffId");
 
                     b.HasIndex("Code")
                         .IsUnique();
@@ -115,6 +120,9 @@ namespace OrderCoffee.Migrations
                     b.Property<string>("Address")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("AssignedStaffId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("CancelReason")
                         .HasMaxLength(200)
@@ -199,6 +207,8 @@ namespace OrderCoffee.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AssignedStaffId");
 
                     b.HasIndex("Code")
                         .IsUnique();
@@ -315,6 +325,9 @@ namespace OrderCoffee.Migrations
                         .HasColumnType("character varying(100)");
 
                     b.Property<int>("Price")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("Stock")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
@@ -504,6 +517,39 @@ namespace OrderCoffee.Migrations
                     b.ToTable("UserAddresses");
                 });
 
+            modelBuilder.Entity("OrderCoffee.Models.UserCartItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("UserCartItems");
+                });
+
             modelBuilder.Entity("OrderCoffee.Models.UserVoucher", b =>
                 {
                     b.Property<int>("Id")
@@ -593,6 +639,16 @@ namespace OrderCoffee.Migrations
                     b.ToTable("Vouchers");
                 });
 
+            modelBuilder.Entity("OrderCoffee.Models.CafeTable", b =>
+                {
+                    b.HasOne("OrderCoffee.Models.User", "AssignedStaff")
+                        .WithMany()
+                        .HasForeignKey("AssignedStaffId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("AssignedStaff");
+                });
+
             modelBuilder.Entity("OrderCoffee.Models.FavoriteProduct", b =>
                 {
                     b.HasOne("OrderCoffee.Models.Product", "Product")
@@ -612,6 +668,11 @@ namespace OrderCoffee.Migrations
 
             modelBuilder.Entity("OrderCoffee.Models.Order", b =>
                 {
+                    b.HasOne("OrderCoffee.Models.User", "AssignedStaff")
+                        .WithMany()
+                        .HasForeignKey("AssignedStaffId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("OrderCoffee.Models.CafeTable", "Table")
                         .WithMany()
                         .HasForeignKey("TableId")
@@ -626,6 +687,8 @@ namespace OrderCoffee.Migrations
                         .WithMany()
                         .HasForeignKey("VoucherId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("AssignedStaff");
 
                     b.Navigation("Table");
 
@@ -682,6 +745,23 @@ namespace OrderCoffee.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("OrderCoffee.Models.UserCartItem", b =>
+                {
+                    b.HasOne("OrderCoffee.Models.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("OrderCoffee.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
                 });
 
             modelBuilder.Entity("OrderCoffee.Models.UserVoucher", b =>

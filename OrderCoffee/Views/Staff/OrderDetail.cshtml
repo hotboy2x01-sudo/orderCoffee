@@ -5,6 +5,7 @@
     <div>Loại: <b>@(Model.Type == OrderType.Online ? "Online" : "Tại bàn — " + Model.Table?.Name)</b></div>
     <div>Tạo lúc: @Model.CreatedAt.ToString("dd/MM/yyyy HH:mm") @if (Model.PaidAt != null) { <span>· Thanh toán: @Model.PaidAt.Value.ToString("dd/MM/yyyy HH:mm") (@Fmt.Payment(Model.PaymentMethod))</span> }</div>
     <div>Trạng thái thanh toán: <span class="badge text-bg-@Fmt.PaymentStatusColor(Model.PaymentStatus)">@Fmt.PaymentStatusText(Model.PaymentStatus)</span></div>
+    <div>Nhân viên phụ trách: <b>@(Model.AssignedStaff?.FullName ?? "Chưa phân công")</b></div>
     @if (Model.User != null) { <div>Khách: @Model.User.FullName · @Model.User.Phone</div> } else if (Model.Type == OrderType.DineIn) { <div class="text-muted">Khách vãng lai</div> }
     @if (Model.CustomerName != null) { <div>Người nhận: @Model.CustomerName · @Model.Phone @Model.Address</div> }
     @if (Model.PointsEarned > 0) { <div class="text-success">Đã tích +@Model.PointsEarned điểm</div> }

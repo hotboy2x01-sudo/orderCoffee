@@ -9,6 +9,7 @@
     <div class="mb-3"><label asp-for="Name" class="form-label">Tên món</label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="text-danger small"></span></div>
     <div class="mb-3"><label asp-for="Description" class="form-label">Mô tả</label><input asp-for="Description" class="form-control" /><span asp-validation-for="Description" class="text-danger small"></span></div>
     <div class="mb-3"><label asp-for="Price" class="form-label">Giá (đ)</label><input asp-for="Price" class="form-control" /><span asp-validation-for="Price" class="text-danger small"></span></div>
+    <div class="mb-3"><label asp-for="Stock" class="form-label">Tồn kho <small class="text-muted">(để trống = không giới hạn)</small></label><input asp-for="Stock" class="form-control" /><span asp-validation-for="Stock" class="text-danger small"></span></div>
     <div class="form-check mb-3"><input asp-for="IsAvailable" class="form-check-input" /><label asp-for="IsAvailable" class="form-check-label">Đang bán</label></div>
     <div><button class="btn btn-coffee">Lưu</button> <a asp-action="Products" class="btn btn-link">Hủy</a></div>
 </form>

@@ -6,11 +6,11 @@ using OrderCoffee.Services;
 namespace OrderCoffee.Controllers;
 
 // Giỏ hàng dùng chung cho order online và order tại bàn
-public class CartController(AppDbContext db) : Controller
+public class CartController(AppDbContext db, CartService carts) : Controller
 {
     public async Task<IActionResult> Index()
     {
-        var cart = HttpContext.Session.GetCart();
+        var cart = await carts.GetAsync(HttpContext);
         var code = HttpContext.Session.GetTableCode();
         if (code != null) ViewBag.Table = await db.Tables.FirstOrDefaultAsync(t => t.Code == code);
         return View(cart);
@@ -37,11 +37,7 @@ public class CartController(AppDbContext db) : Controller
         if (p == null || !p.IsAvailable)
             return IsAjax() ? BadRequest(new { error = "Món hiện đã hết." }) : RedirectBack(returnUrl);
 
-        var cart = HttpContext.Session.GetCart();
-        var line = cart.FirstOrDefault(c => c.ProductId == productId && c.Note == note);
-        if (line == null) cart.Add(new CartItem { ProductId = p.Id, Name = p.Name, Price = p.Price, Quantity = quantity, Note = note });
-        else line.Quantity = Math.Min(50, line.Quantity + quantity);
-        HttpContext.Session.SaveCart(cart);
+        var cart = await carts.AddAsync(HttpContext, p, quantity, note);
 
         if (IsAjax()) return Json(new { count = cart.Sum(c => c.Quantity), total = cart.Sum(c => c.LineTotal), name = p.Name });
         TempData["Success"] = $"Đã thêm \"{p.Name}\" vào giỏ.";
@@ -49,23 +45,16 @@ public class CartController(AppDbContext db) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public IActionResult Change(int index, int delta)
+    public async Task<IActionResult> Change(int index, int delta)
     {
-        var cart = HttpContext.Session.GetCart();
-        if (index >= 0 && index < cart.Count)
-        {
-            cart[index].Quantity += delta;
-            if (cart[index].Quantity <= 0) cart.RemoveAt(index);
-            else cart[index].Quantity = Math.Min(50, cart[index].Quantity);
-            HttpContext.Session.SaveCart(cart);
-        }
+        await carts.ChangeAsync(HttpContext, index, delta);
         return RedirectToAction(nameof(Index));
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public IActionResult Clear()
+    public async Task<IActionResult> Clear()
     {
-        HttpContext.Session.ClearCart();
+        await carts.ClearAsync(HttpContext);
         return RedirectToAction(nameof(Index));
     }
 

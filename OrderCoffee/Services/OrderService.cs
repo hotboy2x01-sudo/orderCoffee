@@ -17,22 +17,51 @@ public class OrderService(AppDbContext db, PromotionService promo)
         {
             if (!products.TryGetValue(c.ProductId, out var p) || !p.IsAvailable)
                 return (new(), $"Món \"{c.Name}\" hiện đã hết, vui lòng bỏ khỏi giỏ.");
+            var qty = Math.Clamp(c.Quantity, 1, 50);
+            if (p.Stock is int s && s < qty)
+                return (new(), $"Món \"{p.Name}\" chỉ còn {s} phần.");
             items.Add(new OrderItem
             {
                 ProductId = p.Id, ProductName = p.Name, UnitPrice = p.Price,
-                Quantity = Math.Clamp(c.Quantity, 1, 50), Note = c.Note, Batch = batch
+                Quantity = qty, Note = c.Note, Batch = batch
             });
         }
         return (items, null);
     }
 
+    public async Task DeductStockAsync(IEnumerable<OrderItem> items)
+    {
+        var grouped = items.GroupBy(i => i.ProductId).Select(g => (ProductId: g.Key, Qty: g.Sum(x => x.Quantity))).ToList();
+        var ids = grouped.Select(x => x.ProductId).ToList();
+        var products = await db.Products.Where(p => ids.Contains(p.Id) && p.Stock != null).ToDictionaryAsync(p => p.Id);
+        foreach (var (pid, qty) in grouped)
+        {
+            if (!products.TryGetValue(pid, out var p)) continue;
+            p.Stock = Math.Max(0, p.Stock!.Value - qty);
+            if (p.Stock == 0) p.IsAvailable = false;
+        }
+    }
+
+    public async Task RestoreStockAsync(IEnumerable<OrderItem> items)
+    {
+        var grouped = items.GroupBy(i => i.ProductId).Select(g => (ProductId: g.Key, Qty: g.Sum(x => x.Quantity))).ToList();
+        var ids = grouped.Select(x => x.ProductId).ToList();
+        var products = await db.Products.Where(p => ids.Contains(p.Id) && p.Stock != null).ToDictionaryAsync(p => p.Id);
+        foreach (var (pid, qty) in grouped)
+        {
+            if (!products.TryGetValue(pid, out var p)) continue;
+            p.Stock = p.Stock!.Value + qty;
+            if (p.Stock > 0) p.IsAvailable = true;
+        }
+    }
+
     public Task<Order?> GetOpenTableOrderAsync(int tableId) =>
-        db.Orders.Include(o => o.Items).Include(o => o.Voucher).Include(o => o.User)
+        db.Orders.Include(o => o.Items).Include(o => o.Voucher).Include(o => o.User).Include(o => o.AssignedStaff)
             .FirstOrDefaultAsync(o => o.TableId == tableId && o.Type == OrderType.DineIn
                 && (o.Status == OrderStatus.Open || o.Status == OrderStatus.WaitingPayment));
 
     /// <summary>Thêm món vào đơn đang mở của bàn (tạo đơn mới nếu bàn trống).</summary>
-    public async Task<(Order? Order, string? Error)> AddToTableAsync(CafeTable table, List<CartItem> cart, int? userId)
+    public async Task<(Order? Order, string? Error)> AddToTableAsync(CafeTable table, List<CartItem> cart, int? userId, int? assignedStaffId = null)
     {
         var order = await GetOpenTableOrderAsync(table.Id);
         var batch = order == null ? 1 : order.Items.Select(i => i.Batch).DefaultIfEmpty(0).Max() + 1;
@@ -41,19 +70,24 @@ public class OrderService(AppDbContext db, PromotionService promo)
 
         if (order == null)
         {
-            order = new Order { Type = OrderType.DineIn, Status = OrderStatus.Open, TableId = table.Id, UserId = userId };
+            order = new Order { Type = OrderType.DineIn, Status = OrderStatus.Open, TableId = table.Id, UserId = userId, AssignedStaffId = assignedStaffId ?? table.AssignedStaffId };
             db.Orders.Add(order);
         }
-        else if (order.Status == OrderStatus.WaitingPayment)
+        else
         {
-            // Khách gọi thêm sau khi đã yêu cầu thanh toán -> quay lại phục vụ
-            order.Status = OrderStatus.Open;
+            if (order.Status == OrderStatus.WaitingPayment)
+            {
+                // Khách gọi thêm sau khi đã yêu cầu thanh toán -> quay lại phục vụ
+                order.Status = OrderStatus.Open;
+            }
+            order.AssignedStaffId ??= assignedStaffId ?? table.AssignedStaffId;
         }
         order.UserId ??= userId;
         order.Items.AddRange(items);
         order.UpdatedAt = DateTime.Now;
         PromotionService.Recalc(order, order.Voucher);
         table.Status = order.Status == OrderStatus.Open ? TableStatus.Occupied : TableStatus.WaitingPayment;
+        await DeductStockAsync(items);
         await db.SaveChangesAsync();
         return (order, null);
     }
@@ -102,6 +136,7 @@ public class OrderService(AppDbContext db, PromotionService promo)
             order.RefundNote = "Chờ hoàn tiền do hủy/từ chối đơn";
         }
         await promo.ReleaseAsync(order);
+        await RestoreStockAsync(order.Items);
         order.Status = OrderStatus.Cancelled;
         order.CancelReason = reason;
         order.UpdatedAt = DateTime.Now;

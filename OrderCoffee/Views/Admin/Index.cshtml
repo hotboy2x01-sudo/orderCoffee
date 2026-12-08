@@ -3,6 +3,7 @@
     DateTime from = ViewBag.From, to = ViewBag.To;
     var daily = (List<(DateTime Day, int Revenue, int Orders)>)ViewBag.Daily;
     var top = (List<(string Name, int Qty, int Revenue)>)ViewBag.TopProducts;
+    var kpis = (List<(string Name, string Role, int Orders, int Revenue, int Cancelled)>)ViewBag.StaffKpis;
     var max = Math.Max(1, daily.Max(d => d.Revenue));
 }
 <h3 class="mb-3">Báo cáo doanh thu</h3>
@@ -40,4 +41,21 @@
             </table>
         </div>
     </div>
+</div>
+
+<div class="card p-3 mt-3">
+    <h5>KPI nhân viên (theo đơn phụ trách)</h5>
+    <table class="table table-sm mb-0 align-middle">
+        <thead><tr><th>Nhân viên</th><th>Vai trò</th><th class="text-end">Đơn hoàn thành</th><th class="text-end">Đơn hủy</th><th class="text-end">Doanh thu phụ trách</th></tr></thead>
+        @foreach (var k in kpis)
+        {
+            <tr>
+                <td><b>@k.Name</b></td>
+                <td><span class="badge text-bg-light border">@k.Role</span></td>
+                <td class="text-end">@k.Orders</td>
+                <td class="text-end text-danger">@k.Cancelled</td>
+                <td class="text-end fw-bold price">@Fmt.Money(k.Revenue)</td>
+            </tr>
+        }
+    </table>
 </div>

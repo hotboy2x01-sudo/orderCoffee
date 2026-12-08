@@ -2,11 +2,21 @@
     var table = (CafeTable)ViewBag.Table;
     var o = ViewBag.Order as Order;
     var products = (List<Product>)ViewBag.Products;
+    var staffs = (List<User>)ViewBag.Staffs;
     ViewData["Title"] = table.Name;
 }
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h3 class="mb-0">@table.Name <span class="badge text-bg-@Fmt.TableColor(table.Status) fs-6">@Fmt.Table(table.Status)</span></h3>
-    <a asp-action="Index" class="btn btn-link">← Sơ đồ bàn</a>
+    <div class="d-flex gap-2 align-items-center">
+        <form method="post" asp-action="AssignTable" asp-route-id="@table.Id" class="d-flex gap-1 align-items-center">
+            <span class="small text-muted">NV phụ trách:</span>
+            <select name="staffId" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+                <option value="">— Chưa gán —</option>
+                @foreach (var s in staffs) { <option value="@s.Id" selected="@((o?.AssignedStaffId ?? table.AssignedStaffId) == s.Id)">@s.FullName</option> }
+            </select>
+        </form>
+        <a asp-action="Index" class="btn btn-link">← Sơ đồ bàn</a>
+    </div>
 </div>
 
 <div class="row g-3">

@@ -3,6 +3,7 @@
     ViewData["Title"] = "Đơn online";
     var tab = (string)ViewBag.Tab;
     int pendingRefunds = ViewBag.PendingRefundCount is int r ? r : 0;
+    var staffs = (List<User>)ViewBag.Staffs;
 }
 @if (tab == "active") { <div data-autorefresh="10"></div> }
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
@@ -37,6 +38,7 @@
                     <span class="badge text-bg-@Fmt.StatusColor(o.Status)">@Fmt.Status(o.Status)</span>
                     <span class="badge text-bg-light border">@(o.DeliveryType == DeliveryType.Delivery ? "🛵 Giao hàng" : "🏪 Tự lấy")</span>
                     <span class="badge text-bg-@Fmt.PaymentStatusColor(o.PaymentStatus)">@Fmt.Payment(o.PaymentMethod) · @Fmt.PaymentStatusText(o.PaymentStatus)</span>
+                    @if (o.AssignedStaff != null) { <span class="badge text-bg-info">👤 @o.AssignedStaff.FullName</span> }
                     <div class="small text-muted">@o.CreatedAt.ToString("HH:mm dd/MM") · @(string.IsNullOrWhiteSpace(o.CustomerName) ? "Khách" : o.CustomerName) · @o.Phone</div>
                     @if (o.Address != null) { <div class="small">📍 @o.Address</div> }
                     @if (o.Note != null) { <div class="small text-muted">📝 @o.Note</div> }
@@ -48,8 +50,14 @@
             </ul>
             @if (next != null)
             {
-                <div class="d-flex gap-2">
+                <div class="d-flex gap-2 flex-wrap align-items-center">
                     <form method="post" asp-action="Advance" asp-route-id="@o.Id"><input type="hidden" name="tab" value="@tab" /><button class="btn btn-coffee">@nextText →</button></form>
+                    <form method="post" asp-action="AssignOrder" asp-route-id="@o.Id" class="d-flex gap-1 align-items-center">
+                        <select name="staffId" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+                            <option value="">— Phân công NV —</option>
+                            @foreach (var s in staffs) { <option value="@s.Id" selected="@(o.AssignedStaffId == s.Id)">@s.FullName</option> }
+                        </select>
+                    </form>
                     @if (o.Status == OrderStatus.Pending || o.Status == OrderStatus.Confirmed)
                     {
                         var rejectLabel = o.PaymentStatus == PaymentStatus.Paid ? "Từ chối & hoàn tiền" : "Từ chối";

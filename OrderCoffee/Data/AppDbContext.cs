@@ -19,6 +19,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, EventHub hub) 
     public DbSet<Store> Stores => Set<Store>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<FavoriteProduct> Favorites => Set<FavoriteProduct>();
+    public DbSet<UserCartItem> UserCartItems => Set<UserCartItem>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -42,6 +43,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, EventHub hub) 
         b.Entity<Order>().HasOne(o => o.User).WithMany().OnDelete(DeleteBehavior.SetNull);
         b.Entity<Order>().HasOne(o => o.Table).WithMany().OnDelete(DeleteBehavior.SetNull);
         b.Entity<Order>().HasOne(o => o.Voucher).WithMany().OnDelete(DeleteBehavior.SetNull);
+        b.Entity<Order>().HasOne(o => o.AssignedStaff).WithMany().HasForeignKey(o => o.AssignedStaffId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<CafeTable>().HasOne(t => t.AssignedStaff).WithMany().HasForeignKey(t => t.AssignedStaffId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<UserCartItem>().HasOne<User>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<UserCartItem>().HasOne(c => c.Product).WithMany().HasForeignKey(c => c.ProductId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // Mọi thay đổi đơn / món / bàn đều tự phát sự kiện realtime (SSE), không cần nhớ gọi ở từng controller

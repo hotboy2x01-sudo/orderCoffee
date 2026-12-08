@@ -67,6 +67,9 @@ public class Product
     public int Price { get; set; }
     [MaxLength(300)] public string? ImageUrl { get; set; }
     public bool IsAvailable { get; set; } = true;
+    // null = không giới hạn; >= 0 = theo dõi tồn kho
+    [Range(0, 1_000_000, ErrorMessage = "Tồn kho từ 0 trở lên")]
+    public int? Stock { get; set; }
 }
 
 public class CafeTable
@@ -76,6 +79,8 @@ public class CafeTable
     public string Name { get; set; } = "";
     [MaxLength(20)] public string Code { get; set; } = "";
     public TableStatus Status { get; set; } = TableStatus.Available;
+    public int? AssignedStaffId { get; set; }
+    public User? AssignedStaff { get; set; }
 }
 
 public class Order
@@ -112,6 +117,8 @@ public class Order
     public DateTime? RefundedAt { get; set; }
     [MaxLength(200)] public string? RefundNote { get; set; }
     public int? HandledByStaffId { get; set; }
+    public int? AssignedStaffId { get; set; }
+    public User? AssignedStaff { get; set; }
     [MaxLength(200)] public string? CancelReason { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.Now;
@@ -291,4 +298,16 @@ public class FavoriteProduct
     public int ProductId { get; set; }
     public Product? Product { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+// Giỏ hàng lưu theo tài khoản khách hàng
+public class UserCartItem
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public int ProductId { get; set; }
+    public Product? Product { get; set; }
+    public int Quantity { get; set; }
+    [MaxLength(200)] public string? Note { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
 }

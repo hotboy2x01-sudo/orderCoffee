@@ -50,6 +50,15 @@ public class AdminController(AppDbContext db, IConfiguration config) : Controlle
             .Select(g => (Name: g.Key, Qty: g.Sum(i => i.Quantity), Revenue: g.Sum(i => i.LineTotal)))
             .OrderByDescending(x => x.Qty).Take(10).ToList();
         ViewBag.Customers = await db.Users.CountAsync(u => u.Role == Roles.Customer);
+
+        var staffs = await db.Users.Where(u => u.Role == Roles.Staff || u.Role == Roles.Admin).OrderBy(u => u.FullName).ToListAsync();
+        var cancelled = await db.Orders.Where(o => o.Status == OrderStatus.Cancelled && o.UpdatedAt >= f && o.UpdatedAt < end).ToListAsync();
+        ViewBag.StaffKpis = staffs.Select(s =>
+        {
+            var sDone = done.Where(o => o.AssignedStaffId == s.Id).ToList();
+            var sCancel = cancelled.Count(o => o.AssignedStaffId == s.Id);
+            return (Name: s.FullName, Role: s.Role, Orders: sDone.Count, Revenue: sDone.Sum(o => o.Total), Cancelled: sCancel);
+        }).OrderByDescending(x => x.Revenue).ThenByDescending(x => x.Orders).ToList();
         return View();
     }
 
@@ -123,6 +132,24 @@ public class AdminController(AppDbContext db, IConfiguration config) : Controlle
         if (p == null) return NotFound();
         p.IsAvailable = !p.IsAvailable;
         await db.SaveChangesAsync();
+        return RedirectToAction(nameof(Products));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateStock(int id, int? stock)
+    {
+        var p = await db.Products.FindAsync(id);
+        if (p == null) return NotFound();
+        if (stock is < 0)
+        {
+            TempData["Error"] = "Tồn kho phải từ 0 trở lên.";
+            return RedirectToAction(nameof(Products));
+        }
+        p.Stock = stock;
+        if (stock == 0) p.IsAvailable = false;
+        else if (stock > 0) p.IsAvailable = true;
+        await db.SaveChangesAsync();
+        TempData["Success"] = $"Đã cập nhật tồn kho \"{p.Name}\": {(stock.HasValue ? stock.Value.ToString() : "Không giới hạn")}.";
         return RedirectToAction(nameof(Products));
     }
 

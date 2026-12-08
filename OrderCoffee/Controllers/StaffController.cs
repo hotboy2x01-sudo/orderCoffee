@@ -14,14 +14,16 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
     private static readonly OrderStatus[] ActiveOnline =
         [OrderStatus.Pending, OrderStatus.Confirmed, OrderStatus.Preparing, OrderStatus.Ready, OrderStatus.Delivering];
 
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index(bool mine = false)
     {
-        var tables = await db.Tables.OrderBy(t => t.Id).ToListAsync();
-        var open = await db.Orders.Include(o => o.Items)
+        var tables = await db.Tables.Include(t => t.AssignedStaff).OrderBy(t => t.Id).ToListAsync();
+        var open = await db.Orders.Include(o => o.Items).Include(o => o.AssignedStaff)
             .Where(o => o.Type == OrderType.DineIn && (o.Status == OrderStatus.Open || o.Status == OrderStatus.WaitingPayment))
             .ToListAsync();
         ViewBag.Tables = tables;
         ViewBag.OpenOrders = open.Where(o => o.TableId != null).ToDictionary(o => o.TableId!.Value);
+        ViewBag.Mine = mine;
+        ViewBag.CurrentUserId = User.GetUserId();
         ViewBag.PendingOnline = await db.Orders.CountAsync(o => o.Type == OrderType.Online && o.Status == OrderStatus.Pending);
         ViewBag.ActiveOnline = await db.Orders.CountAsync(o => o.Type == OrderType.Online && ActiveOnline.Contains(o.Status));
         ViewBag.PendingRefunds = await db.Orders.CountAsync(o => o.Status == OrderStatus.Cancelled && o.PaymentStatus == PaymentStatus.RefundPending);
@@ -55,14 +57,18 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
         return Json(new { online, items, payments });
     }
 
+    private Task<List<User>> ActiveStaffsAsync() =>
+        db.Users.Where(u => !u.IsLocked && (u.Role == Roles.Staff || u.Role == Roles.Admin)).OrderBy(u => u.FullName).ToListAsync();
+
     // ---------- Bàn ----------
     public async Task<IActionResult> Table(int id)
     {
-        var t = await db.Tables.FindAsync(id);
+        var t = await db.Tables.Include(x => x.AssignedStaff).FirstOrDefaultAsync(x => x.Id == id);
         if (t == null) return NotFound();
         ViewBag.Products = await db.Products.Where(p => p.IsAvailable).OrderBy(p => p.Name).ToListAsync();
         ViewBag.Table = t;
         ViewBag.Order = await orders.GetOpenTableOrderAsync(id);
+        ViewBag.Staffs = await ActiveStaffsAsync();
         return View();
     }
 
@@ -162,11 +168,12 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
     {
         ViewBag.Tables = await db.Tables.OrderBy(t => t.Id).ToListAsync();
         ViewBag.Categories = await db.Categories.Include(c => c.Products).OrderBy(c => c.SortOrder).ToListAsync();
+        ViewBag.Staffs = await ActiveStaffsAsync();
     }
 
     // kind: table | counter (mang đi / uống tại quầy) | delivery (khách gọi điện, giao tận nơi)
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(string kind, int? tableId, string? customerName, string? phone, string? address, string? note, PaymentMethod paymentMethod = PaymentMethod.Cash)
+    public async Task<IActionResult> Create(string kind, int? tableId, int? assignedStaffId, string? customerName, string? phone, string? address, string? note, PaymentMethod paymentMethod = PaymentMethod.Cash)
     {
         IActionResult Back(string msg) { TempData["Error"] = msg; return RedirectToAction(nameof(Create), new { tableId }); }
 
@@ -204,11 +211,12 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
         // SĐT thành viên (nếu có) -> gắn tài khoản để tích điểm
         var member = phone == null ? null : await db.Users.FirstOrDefaultAsync(u => u.Phone == phone && u.Role == Roles.Customer);
 
+        var staffId = assignedStaffId ?? User.GetUserId();
         if (kind == "table")
         {
             var table = tableId == null ? null : await db.Tables.FindAsync(tableId);
             if (table == null) return Back("Hãy chọn bàn.");
-            var (_, err) = await orders.AddToTableAsync(table, cart, member?.Id);
+            var (_, err) = await orders.AddToTableAsync(table, cart, member?.Id, staffId);
             if (err != null) return Back(err);
             TempData["Success"] = $"Đã thêm món cho {table.Name}.";
             return RedirectToAction(nameof(Table), new { id = table.Id });
@@ -234,11 +242,12 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
             DeliveryType = isDelivery ? DeliveryType.Delivery : DeliveryType.Pickup,
             CustomerName = customerName ?? (member?.FullName ?? "Khách tại quầy"),
             Phone = phone, Address = isDelivery ? address : null, Note = note,
-            PaymentMethod = paymentMethod, HandledByStaffId = User.GetUserId()
+            PaymentMethod = paymentMethod, HandledByStaffId = User.GetUserId(), AssignedStaffId = staffId
         };
         order.Items.AddRange(items);
         PromotionService.Recalc(order, null);
         db.Orders.Add(order);
+        await orders.DeductStockAsync(order.Items);
         await db.SaveChangesAsync();
         TempData["Success"] = $"Đã tạo đơn #{order.Id} ({(isDelivery ? "giao hàng" : "mang đi/tại quầy")}). Theo dõi ở mục Đơn online." + (member != null ? $" Đã gắn thành viên {member.FullName}." : "");
         return RedirectToAction(nameof(Online));
@@ -247,8 +256,9 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
     // ---------- Online ----------
     public async Task<IActionResult> Online(string? tab)
     {
-        var q = db.Orders.Include(o => o.Items).Include(o => o.User).Where(o => o.Type == OrderType.Online);
+        var q = db.Orders.Include(o => o.Items).Include(o => o.User).Include(o => o.AssignedStaff).Where(o => o.Type == OrderType.Online);
         ViewBag.Tab = tab ?? "active";
+        ViewBag.Staffs = await ActiveStaffsAsync();
         ViewBag.PendingRefundCount = await db.Orders.CountAsync(o => o.Type == OrderType.Online
             && o.Status == OrderStatus.Cancelled && o.PaymentStatus == PaymentStatus.RefundPending);
         q = tab == "done"
@@ -270,6 +280,7 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
         {
             o.Status = next.Value;
             o.HandledByStaffId = User.GetUserId();
+            o.AssignedStaffId ??= User.GetUserId();
             o.UpdatedAt = DateTime.Now;
             await db.SaveChangesAsync();
         }
@@ -318,16 +329,45 @@ public class StaffController(AppDbContext db, OrderService orders, EventHub hub)
         return RedirectToAction(nameof(Online), new { tab = "done" });
     }
 
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> AssignOrder(int id, int? staffId, string? returnTo)
+    {
+        var o = await db.Orders.FindAsync(id);
+        if (o == null) return NotFound();
+        o.AssignedStaffId = staffId;
+        o.UpdatedAt = DateTime.Now;
+        await db.SaveChangesAsync();
+        TempData["Success"] = $"Đã cập nhật nhân viên phụ trách đơn #{o.Id}.";
+        if (returnTo == "detail") return RedirectToAction(nameof(OrderDetail), new { id });
+        if (returnTo == "table" && o.TableId != null) return RedirectToAction(nameof(Table), new { id = o.TableId });
+        return RedirectToAction(nameof(Online));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> AssignTable(int id, int? staffId)
+    {
+        var t = await db.Tables.FindAsync(id);
+        if (t == null) return NotFound();
+        t.AssignedStaffId = staffId;
+        var open = await orders.GetOpenTableOrderAsync(id);
+        if (open != null) open.AssignedStaffId = staffId;
+        await db.SaveChangesAsync();
+        TempData["Success"] = $"Đã cập nhật nhân viên phụ trách {t.Name}.";
+        return RedirectToAction(nameof(Table), new { id });
+    }
+
     public async Task<IActionResult> OrderDetail(int id)
     {
-        var o = await db.Orders.Include(x => x.Items).Include(x => x.User).Include(x => x.Table).Include(x => x.Voucher)
+        var o = await db.Orders.Include(x => x.Items).Include(x => x.User).Include(x => x.Table).Include(x => x.Voucher).Include(x => x.AssignedStaff)
             .FirstOrDefaultAsync(x => x.Id == id);
-        return o == null ? NotFound() : View(o);
+        if (o == null) return NotFound();
+        ViewBag.Staffs = await ActiveStaffsAsync();
+        return View(o);
     }
 
     public async Task<IActionResult> History()
     {
-        var list = await db.Orders.Include(o => o.Table).Include(o => o.User)
+        var list = await db.Orders.Include(o => o.Table).Include(o => o.User).Include(o => o.AssignedStaff)
             .Where(o => o.Status == OrderStatus.Completed || o.Status == OrderStatus.Cancelled)
             .OrderByDescending(o => o.UpdatedAt).Take(100).ToListAsync();
         return View(list);

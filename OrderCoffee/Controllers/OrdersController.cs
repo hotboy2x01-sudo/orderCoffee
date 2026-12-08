@@ -9,7 +9,7 @@ namespace OrderCoffee.Controllers;
 
 // Order online & theo dõi đơn hàng: bắt buộc đăng nhập tài khoản khách hàng để gắn đơn và theo dõi tiến độ.
 [Authorize(Roles = Roles.Customer)]
-public class OrdersController(AppDbContext db, OrderService orders, PromotionService promo, IConfiguration config, EventHub hub) : Controller
+public class OrdersController(AppDbContext db, OrderService orders, PromotionService promo, CartService carts, IConfiguration config, EventHub hub) : Controller
 {
     private int CustomerId => User.GetUserId()!.Value;
 
@@ -28,7 +28,7 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
     [HttpGet]
     public async Task<IActionResult> Checkout()
     {
-        var cart = HttpContext.Session.GetCart();
+        var cart = await carts.GetAsync(HttpContext);
         if (cart.Count == 0) return RedirectToAction("Index", "Cart");
         var uid = CustomerId;
         var u = await db.Users.FindAsync(uid);
@@ -42,7 +42,7 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Checkout(CheckoutVm vm, string? action)
     {
-        var cart = HttpContext.Session.GetCart();
+        var cart = await carts.GetAsync(HttpContext);
         if (cart.Count == 0) return RedirectToAction("Index", "Cart");
         var uid = CustomerId;
 
@@ -89,9 +89,10 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
         promo.Apply(order, chk);
         db.Orders.Add(order);
         await SaveAddressAsync(uid, order);
+        await orders.DeductStockAsync(order.Items);
         await db.SaveChangesAsync();
 
-        HttpContext.Session.ClearCart();
+        await carts.ClearAsync(HttpContext);
         TempData["Success"] = "Đặt hàng thành công! Bạn có thể theo dõi trạng thái đơn trực tiếp tại đây hoặc trong mục Đơn của tôi.";
         return RedirectToAction(nameof(Details), new { code = order.Code });
     }
@@ -228,7 +229,7 @@ public class OrdersController(AppDbContext db, OrderService orders, PromotionSer
             if (p is { IsAvailable: true })
                 cart.Add(new CartItem { ProductId = p.Id, Name = p.Name, Price = p.Price, Quantity = i.Quantity, Note = i.Note });
         }
-        HttpContext.Session.SaveCart(cart);
+        await carts.ReplaceAsync(HttpContext, cart);
         return RedirectToAction("Index", "Cart");
     }
 }

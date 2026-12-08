@@ -3,6 +3,8 @@
     var tables = (List<CafeTable>)ViewBag.Tables;
     var cats = (List<Category>)ViewBag.Categories;
     int? tableId = ViewBag.TableId;
+    var staffs = (List<User>)ViewBag.Staffs;
+    var curUid = User.GetUserId();
 }
 <h3 class="mb-3">Tạo đơn cho khách</h3>
 <form method="post" asp-action="Create">
@@ -35,6 +37,15 @@
                 <div id="box-extra">
                     <input name="note" class="form-control mb-2" maxlength="300" placeholder="Ghi chú đơn" />
                     <select name="paymentMethod" class="form-select mb-2"><option value="Cash">💵 Tiền mặt</option><option value="BankTransfer">🏦 Chuyển khoản</option></select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small text-muted mb-1">Nhân viên phụ trách</label>
+                    <select name="assignedStaffId" class="form-select form-select-sm">
+                        @foreach (var s in staffs)
+                        {
+                            <option value="@s.Id" selected="@(s.Id == curUid)">@s.FullName (@s.Role)</option>
+                        }
+                    </select>
                 </div>
                 <div class="d-flex justify-content-between fs-5 mb-2"><span>Tạm tính</span><b class="price" id="sum">0đ</b></div>
                 <button class="btn btn-coffee w-100">Tạo đơn</button>

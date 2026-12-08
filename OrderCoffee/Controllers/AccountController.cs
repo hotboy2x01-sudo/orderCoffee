@@ -12,7 +12,7 @@ using OrderCoffee.Services;
 
 namespace OrderCoffee.Controllers;
 
-public class AccountController(AppDbContext db, PromotionService promo) : Controller
+public class AccountController(AppDbContext db, PromotionService promo, CartService carts) : Controller
 {
     private readonly PasswordHasher<User> _hasher = new();
 
@@ -65,6 +65,7 @@ public class AccountController(AppDbContext db, PromotionService promo) : Contro
             return View(vm);
         }
         await SignInAsync(user, vm.RememberMe);
+        if (user.Role == Roles.Customer) await carts.MergeSessionToUserAsync(HttpContext, user.Id);
         return Back(vm.ReturnUrl, user);
     }
 
@@ -89,6 +90,7 @@ public class AccountController(AppDbContext db, PromotionService promo) : Contro
         db.Users.Add(user);
         await db.SaveChangesAsync();
         await SignInAsync(user, false);
+        await carts.MergeSessionToUserAsync(HttpContext, user.Id);
         TempData["Success"] = "Đăng ký thành công! Chúc bạn có trải nghiệm vui vẻ.";
         return Back(vm.ReturnUrl, user);
     }

@@ -51,7 +51,10 @@
                         <span class="price">@Fmt.Money(p.Price)</span>
                         @if (p.IsAvailable)
                         {
-                            <button class="btn btn-sm btn-coffee" data-add-product="@p.Id" data-name="@p.Name" data-price="@Fmt.Money(p.Price)">+ Thêm</button>
+                            <div class="d-flex align-items-center gap-1">
+                                @if (p.Stock is > 0 and <= 5) { <span class="badge text-bg-warning">Còn @p.Stock</span> }
+                                <button class="btn btn-sm btn-coffee" data-add-product="@p.Id" data-name="@p.Name" data-price="@Fmt.Money(p.Price)">+ Thêm</button>
+                            </div>
                         }
                         else
                         {

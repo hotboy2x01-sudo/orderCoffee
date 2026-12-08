@@ -8,7 +8,7 @@ namespace OrderCoffee.Controllers;
 
 // Order offline: khách quét QR trên bàn (không cần đăng nhập)
 [Route("t/{code}")]
-public class TableController(AppDbContext db, OrderService orders, EventHub hub) : Controller
+public class TableController(AppDbContext db, OrderService orders, CartService carts, EventHub hub) : Controller
 {
     private async Task<CafeTable?> FindTable(string code) =>
         await db.Tables.FirstOrDefaultAsync(t => t.Code == code);
@@ -51,12 +51,12 @@ public class TableController(AppDbContext db, OrderService orders, EventHub hub)
     {
         var table = await FindTable(code);
         if (table == null) return View("NotFound");
-        var cart = HttpContext.Session.GetCart();
+        var cart = await carts.GetAsync(HttpContext);
         if (cart.Count == 0) { TempData["Error"] = "Giỏ hàng đang trống."; return RedirectToAction(nameof(Menu), new { code }); }
 
         var (order, error) = await orders.AddToTableAsync(table, cart, User.GetUserId());
         if (error != null) { TempData["Error"] = error; return RedirectToAction("Index", "Cart"); }
-        HttpContext.Session.ClearCart();
+        await carts.ClearAsync(HttpContext);
         TempData["Success"] = "Đã gửi món! Nhân viên sẽ mang ra bàn cho bạn ngay.";
         return RedirectToAction(nameof(Bill), new { code });
     }

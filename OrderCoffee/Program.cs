@@ -28,6 +28,7 @@ builder.Services.AddSession(o =>
     o.Cookie.IsEssential = true;
 });
 builder.Services.AddSingleton<EventHub>();
+builder.Services.AddScoped<CartService>();
 builder.Services.AddScoped<PromotionService>();
 builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<StoreSyncService>();

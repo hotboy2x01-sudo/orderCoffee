@@ -2,11 +2,14 @@
     ViewData["Title"] = "Sơ đồ bàn";
     var tables = (List<CafeTable>)ViewBag.Tables;
     var openOrders = (Dictionary<int, Order>)ViewBag.OpenOrders;
+    bool mine = ViewBag.Mine is true;
+    int? curUid = ViewBag.CurrentUserId;
 }
 <div data-autorefresh="10"></div>
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h3 class="mb-0">Sơ đồ bàn</h3>
     <div class="d-flex gap-2">
+        <a asp-action="Index" asp-route-mine="@(!mine)" class="btn @(mine ? "btn-coffee" : "btn-outline-secondary")">👤 Bàn của tôi</a>
         @if ((int)ViewBag.PendingRefunds > 0)
         {
             <a asp-action="Online" asp-route-tab="done" class="btn btn-warning">💸 @ViewBag.PendingRefunds đơn chờ hoàn tiền</a>
@@ -24,11 +27,15 @@
     @foreach (var t in tables)
     {
         openOrders.TryGetValue(t.Id, out var order);
+        var staffName = order?.AssignedStaff?.FullName ?? t.AssignedStaff?.FullName;
+        var staffId = order?.AssignedStaffId ?? t.AssignedStaffId;
+        if (mine && staffId != curUid) { continue; }
         var unserved = order?.Items.Where(i => !i.IsServed).Sum(i => i.Quantity) ?? 0;
         <div class="col">
             <a asp-action="Table" asp-route-id="@t.Id" class="table-tile @t.Status.ToString().ToLower()">
                 <div class="tb-name">@t.Name</div>
                 <div>@Fmt.Table(t.Status)</div>
+                @if (staffName != null) { <div class="small opacity-75">👤 @staffName</div> }
                 @if (order != null)
                 {
                     <div class="mt-2 fw-bold">@Fmt.Money(order.Total)</div>
